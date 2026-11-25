@@ -3,19 +3,15 @@ import { Link } from 'react-router-dom';
 import { useAsync } from '@/hooks/useAsync';
 import { Banner, Empty, Loading, PageHeader } from '@/components/ui';
 import { AudioPlayer } from '@/components/AudioPlayer';
+import { SortDropdown } from '@/components/SortDropdown';
 import { audioService } from '@/services/audioService';
 import { mixotaService } from '@/services/mixotaService';
 import { episodeService, type EpisodeWithRelations } from '@/services/episodeService';
 import type { AudioFileRow } from '@/types/database';
 import { formatDateTime, formatDuration, formatFileSize } from '@/utils/datetime';
+import { AUDIO_LIBRARY_SORT_OPTIONS, sortAudioLibrary, type AudioLibraryItem } from '@/utils/sorting';
 
-
-export interface AudioLibraryItem {
-  file: AudioFileRow;
-  episode: EpisodeWithRelations | null;
-  category: 'raw' | 'final';
-  isOldTake: boolean;
-}
+export type { AudioLibraryItem };
 
 export function categorizeAudio(
   file: AudioFileRow,
@@ -186,6 +182,7 @@ function AudioSection({
 export function AudioLibraryPage() {
   const [playing, setPlaying] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<string>('date_desc');
   const [filter, setFilter] = useState<AudioFilterTab>('all');
 
   const library = useAsync(async () => {
@@ -225,17 +222,23 @@ export function AudioLibraryPage() {
     });
   }, [allItems, searchQuery]);
 
+  // Sort items according to active sort criteria
+  const sortedLibrary = useMemo(
+    () => sortAudioLibrary(filteredLibrary, sortBy),
+    [filteredLibrary, sortBy],
+  );
+
   const rawFiles = useMemo(
-    () => filteredLibrary.filter((item) => item.category === 'raw'),
-    [filteredLibrary],
+    () => sortedLibrary.filter((item) => item.category === 'raw'),
+    [sortedLibrary],
   );
   const finalFiles = useMemo(
-    () => filteredLibrary.filter((item) => item.category === 'final'),
-    [filteredLibrary],
+    () => sortedLibrary.filter((item) => item.category === 'final'),
+    [sortedLibrary],
   );
   const oldFiles = useMemo(
-    () => filteredLibrary.filter((item) => item.isOldTake),
-    [filteredLibrary],
+    () => sortedLibrary.filter((item) => item.isOldTake),
+    [sortedLibrary],
   );
 
   const rawTotal = useMemo(
@@ -258,10 +261,10 @@ export function AudioLibraryPage() {
         description="Every audio file in the radio-audio bucket, with the episode it belongs to."
       />
 
-      {/* Tab Navigation and Search Bar */}
+      {/* Tab Navigation, Sort and Search Bar */}
       <div
         className="row spread align-center wrap"
-        style={{ gap: '1rem', marginBottom: '1.25rem' }}
+        style={{ gap: '0.75rem', marginBottom: '1.25rem' }}
       >
         <div
           className="tabs"
@@ -286,15 +289,24 @@ export function AudioLibraryPage() {
             );
           })}
         </div>
-        <div style={{ flex: '1 1 260px', maxWidth: '380px' }}>
-          <input
-            type="search"
-            placeholder="Search by file or episode title..."
-            aria-label="Search audio files"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{ width: '100%' }}
+        <div className="row align-center wrap" style={{ gap: '0.5rem', flex: '1 1 auto', justifyContent: 'flex-end' }}>
+          <SortDropdown
+            value={sortBy}
+            onChange={setSortBy}
+            options={AUDIO_LIBRARY_SORT_OPTIONS}
+            ariaLabel="Sort audio files"
+            id="audio-library-sort-select"
           />
+          <div style={{ flex: '1 1 200px', maxWidth: '340px', minWidth: '180px' }}>
+            <input
+              type="search"
+              placeholder="Search by file or episode title..."
+              aria-label="Search audio files"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              style={{ width: '100%' }}
+            />
+          </div>
         </div>
       </div>
 

@@ -13,6 +13,7 @@ import {
 } from '@/components/ui';
 import { HomepageScheduleDialog } from '@/components/studio/HomepageScheduleDialog';
 import { ShareEpisodeDialog } from '@/components/ShareEpisodeDialog';
+import { SortDropdown } from '@/components/SortDropdown';
 import { isEpisodeScheduledAndShareable } from '@/utils/sharing';
 import { episodeService, type EpisodeInput, type EpisodeWithRelations } from '@/services/episodeService';
 import { resolveEpisodePublishStatus } from '@/services/qcService';
@@ -22,6 +23,7 @@ import { mixotaService } from '@/services/mixotaService';
 import { can } from '@/lib/permissions';
 import { errorMessage } from '@/lib/errors';
 import { formatDate, formatDateTime, formatDuration } from '@/utils/datetime';
+import { EPISODE_SORT_OPTIONS, sortEpisodes } from '@/utils/sorting';
 import { downloadBulkZip } from '@/utils/download';
 import type { ContentLifecycleBucket, EpisodeStatus } from '@/types/database';
 
@@ -63,6 +65,7 @@ export function EpisodesPage() {
   const isRj = profile.role === 'RJ';
   const mineOnly = isRj || params.get('mine') === '1';
   const search = params.get('q') ?? '';
+  const sortBy = params.get('sort') ?? 'date_desc';
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -144,12 +147,13 @@ export function EpisodesPage() {
       else if (bucket === 'EXPIRED') countsByBucket.EXPIRED++;
       else if (bucket === 'FAILED') countsByBucket.FAILED++;
     }
-    const visible =
+    const filtered =
       publishFilter === 'ALL'
         ? list
         : list.filter((ep) => statusMap.get(ep.id) === publishFilter);
+    const visible = sortEpisodes(filtered, sortBy);
     return { countsByBucket, statusMap, visible };
-  }, [episodes.data, scheduleMap.data, publishFilter]);
+  }, [episodes.data, scheduleMap.data, publishFilter, sortBy]);
 
   const boundaryTimestamps = useMemo(
     () =>
@@ -393,6 +397,13 @@ export function EpisodesPage() {
               </option>
             ))}
           </select>
+          <SortDropdown
+            value={sortBy}
+            onChange={(val) => setParam('sort', val === 'date_desc' ? '' : val)}
+            options={EPISODE_SORT_OPTIONS}
+            ariaLabel="Sort episodes"
+            id="episodes-sort-select"
+          />
           {!isRj && (
             <label className="checkbox">
               <input
@@ -443,11 +454,12 @@ export function EpisodesPage() {
         ) : publishSummary.visible.length === 0 ? (
           <EpisodeEmptyState
             activeTab={activeTab}
-            hasFilters={Boolean(search.trim() || programFilter || (mineOnly && !isRj) || publishFilter !== 'ALL')}
+            hasFilters={Boolean(search.trim() || programFilter || (mineOnly && !isRj) || publishFilter !== 'ALL' || (sortBy && sortBy !== 'date_desc'))}
             onResetFilters={() => {
               const next = new URLSearchParams(params);
               next.delete('q');
               next.delete('program');
+              next.delete('sort');
               if (!isRj) next.delete('mine');
               setPublishFilter('ALL');
               setParams(next, { replace: true });

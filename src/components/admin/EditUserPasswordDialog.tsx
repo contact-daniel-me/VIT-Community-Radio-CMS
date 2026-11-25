@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Banner } from '@/components/ui';
 import { userService } from '@/services/userService';
-import { ROLE_LABELS } from '@/lib/permissions';
+import { getEffectiveRoleLabel } from '@/lib/permissions';
 import { errorMessage } from '@/lib/errors';
 import type { ProfileRow } from '@/types/database';
 
@@ -114,7 +114,7 @@ export function EditUserPasswordDialog({
             <p className="dialog-slot">
               {user.full_name} &middot; <span className="muted">{user.email}</span> &middot;{' '}
               <span className="badge badge-grey" style={{ fontSize: '0.75rem', padding: '0.1rem 0.4rem' }}>
-                {ROLE_LABELS[user.role]}
+                {getEffectiveRoleLabel(user)}
               </span>
             </p>
           </div>

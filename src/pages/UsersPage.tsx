@@ -5,7 +5,7 @@ import { useSuccessFeedback } from '@/hooks/useSuccessFeedback';
 import { Banner, ConfirmButton, Empty, Loading, PageHeader } from '@/components/ui';
 import { userService } from '@/services/userService';
 import { activityService, describeAction, describeSubject } from '@/services/activityService';
-import { ROLE_LABELS, ROLE_SUMMARY } from '@/lib/permissions';
+import { ROLE_LABELS, ROLE_SUMMARY, isSuperAdmin } from '@/lib/permissions';
 import { errorMessage } from '@/lib/errors';
 import { formatDate, formatRelative } from '@/utils/datetime';
 import { EditUserPasswordDialog } from '@/components/admin/EditUserPasswordDialog';
@@ -130,12 +130,14 @@ export function UsersPage() {
         if (roleFilter !== 'ALL' && u.role !== roleFilter) return false;
         if (!searchQuery.trim()) return true;
         const q = searchQuery.toLowerCase();
-        const roleLabel = (ROLE_LABELS[u.role] ?? '').toLowerCase();
+        const isSuper = isSuperAdmin(u);
+        const roleLabel = (isSuper ? 'super admin' : (ROLE_LABELS[u.role] ?? '')).toLowerCase();
         return (
           u.full_name.toLowerCase().includes(q) ||
           u.email.toLowerCase().includes(q) ||
           u.role.toLowerCase().includes(q) ||
-          roleLabel.includes(q)
+          roleLabel.includes(q) ||
+          (isSuper && (q.includes('super') || q.includes('vitcr')))
         );
       })
       .sort((a, b) => {
@@ -235,27 +237,71 @@ export function UsersPage() {
               <tbody>
                 {filteredUsers.map((user) => {
                   const isSelf = user.id === profile.id;
+                  const isTargetSuperAdmin = isSuperAdmin(user);
                   return (
                     <tr key={user.id}>
                       <td>
-                        {user.full_name}
-                        {isSelf && <span className="muted small"> (you)</span>}
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                          <span style={{ fontWeight: isTargetSuperAdmin ? 600 : 'normal' }}>
+                            {user.full_name}
+                          </span>
+                          {isSelf && <span className="muted small"> (you)</span>}
+                          {isTargetSuperAdmin && (
+                            <span
+                              className="badge badge-super-admin"
+                              style={{ fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}
+                              title="Permanent Super Administrator"
+                            >
+                              ★ Super Admin
+                            </span>
+                          )}
+                        </div>
                       </td>
-                      <td className="small">{user.email}</td>
+                      <td className="small">
+                        {user.email}
+                        {isTargetSuperAdmin && (
+                          <span
+                            className="super-admin-pill-protected"
+                            style={{ marginLeft: '0.45rem' }}
+                            title="Protected Super Admin account"
+                          >
+                            Protected
+                          </span>
+                        )}
+                      </td>
                       <td>
-                        <select
-                          value={user.role}
-                          disabled={isSelf}
-                          aria-label={`Role for ${user.full_name}`}
-                          onChange={(e) => void changeRole(user.id, e.target.value as UserRole)}
-                          style={{ width: 'auto' }}
-                        >
-                          {ROLES.map((role) => (
-                            <option key={role} value={role}>
-                              {ROLE_LABELS[role]}
-                            </option>
-                          ))}
-                        </select>
+                        {isTargetSuperAdmin ? (
+                          <select
+                            value="SUPER_ADMIN"
+                            disabled
+                            aria-label={`Role for ${user.full_name} (Super Admin - Protected)`}
+                            style={{
+                              width: 'auto',
+                              fontWeight: 600,
+                              color: '#7c3aed',
+                              borderColor: '#7c3aed',
+                              backgroundColor: 'var(--surface-sunken)',
+                              cursor: 'not-allowed',
+                            }}
+                            title="Super Admin role is permanently assigned and cannot be changed or downgraded"
+                          >
+                            <option value="SUPER_ADMIN">★ Super Admin</option>
+                          </select>
+                        ) : (
+                          <select
+                            value={user.role}
+                            disabled={isSelf}
+                            aria-label={`Role for ${user.full_name}`}
+                            onChange={(e) => void changeRole(user.id, e.target.value as UserRole)}
+                            style={{ width: 'auto' }}
+                          >
+                            {ROLES.map((role) => (
+                              <option key={role} value={role}>
+                                {ROLE_LABELS[role]}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </td>
                       <td className="small muted">{formatDate(user.created_at)}</td>
                       <td>
@@ -268,34 +314,59 @@ export function UsersPage() {
                         )}
                       </td>
                       <td className="actions">
-                        <button
-                          type="button"
-                          className="small secondary"
-                          onClick={() => setPasswordUser(user)}
-                          title={`Edit password for ${user.full_name}`}
-                        >
-                          Password
-                        </button>
-                        {!isSelf && (
+                        {isTargetSuperAdmin ? (
                           <>
-                            <ConfirmButton
-                              className="small"
-                              confirmLabel={user.active ? 'Deactivate?' : 'Activate?'}
-                              onConfirm={() => void toggleActive(user.id, !user.active)}
+                            {isSelf ? (
+                              <button
+                                type="button"
+                                className="small secondary"
+                                onClick={() => setPasswordUser(user)}
+                                title={`Edit password for ${user.full_name}`}
+                              >
+                                Password
+                              </button>
+                            ) : (
+                              <span
+                                className="badge badge-grey small"
+                                style={{ fontSize: '0.72rem', opacity: 0.9 }}
+                                title="Protected account: other administrators cannot deactivate, delete, or modify this account"
+                              >
+                                Protected
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="small secondary"
+                              onClick={() => setPasswordUser(user)}
+                              title={`Edit password for ${user.full_name}`}
                             >
-                              {user.active
-                                ? 'Deactivate'
-                                : user.approved_at
-                                  ? 'Activate'
-                                  : 'Approve'}
-                            </ConfirmButton>
-                            <ConfirmButton
-                              className="small danger-action"
-                              confirmLabel="Delete for good?"
-                              onConfirm={() => void removeUser(user.id)}
-                            >
-                              Delete
-                            </ConfirmButton>
+                              Password
+                            </button>
+                            {!isSelf && (
+                              <>
+                                <ConfirmButton
+                                  className="small"
+                                  confirmLabel={user.active ? 'Deactivate?' : 'Activate?'}
+                                  onConfirm={() => void toggleActive(user.id, !user.active)}
+                                >
+                                  {user.active
+                                    ? 'Deactivate'
+                                    : user.approved_at
+                                      ? 'Activate'
+                                      : 'Approve'}
+                                </ConfirmButton>
+                                <ConfirmButton
+                                  className="small danger-action"
+                                  confirmLabel="Delete for good?"
+                                  onConfirm={() => void removeUser(user.id)}
+                                >
+                                  Delete
+                                </ConfirmButton>
+                              </>
+                            )}
                           </>
                         )}
                       </td>
@@ -307,6 +378,10 @@ export function UsersPage() {
           </div>
         )}
         <p className="small muted" style={{ marginTop: '0.6rem' }}>
+          The Super Admin account (<strong>vitcr@vit.ac.in</strong>) has permanent, unrestricted administrative access and is protected in the database &mdash;
+          its role cannot be modified or downgraded, and the account cannot be deactivated or deleted by any administrator.
+        </p>
+        <p className="small muted" style={{ marginTop: '0.35rem' }}>
           You cannot change your own role, deactivate yourself or delete your own account &mdash;
           those rules are enforced in the database, so the station can never be locked out.
         </p>
@@ -322,6 +397,10 @@ export function UsersPage() {
       <section className="card">
         <h2>What each role can do</h2>
         <div className="stack small">
+          <div className="list-item">
+            <strong style={{ color: '#7c3aed' }}>★ Super Admin</strong> &middot;{' '}
+            <span className="muted">Permanent highest-privileged account for VIT Community Radio (vitcr@vit.ac.in). Unrestricted administrative access across all CMS functions with database-enforced protection.</span>
+          </div>
           {ROLES.map((role) => (
             <div key={role} className="list-item">
               <strong>{ROLE_LABELS[role]}</strong> &middot;{' '}

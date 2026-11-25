@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAsync } from '@/hooks/useAsync';
 import { useCurrentUser } from '@/hooks/useAuth';
@@ -6,6 +6,7 @@ import { useScheduledTransitionRefresh } from '@/hooks/useScheduledTransitionRef
 import { useSuccessFeedback } from '@/hooks/useSuccessFeedback';
 import { Banner, ConfirmButton, Empty, Loading, PageHeader, PublishStatusBadge, UnifiedStatusBadge } from '@/components/ui';
 import { AudioPlayer } from '@/components/AudioPlayer';
+import { SortDropdown } from '@/components/SortDropdown';
 import { HomepageScheduleDialog } from '@/components/studio/HomepageScheduleDialog';
 import { qcService, type EpisodeWithLifecycle, type BroadcastLifecycleStatus } from '@/services/qcService';
 import { episodeService, type EpisodeWithRelations } from '@/services/episodeService';
@@ -13,6 +14,7 @@ import { mixotaService } from '@/services/mixotaService';
 import { can } from '@/lib/permissions';
 import { errorMessage } from '@/lib/errors';
 import { formatDate, formatDateTime, formatDuration, formatTime } from '@/utils/datetime';
+import { EPISODE_SORT_OPTIONS, sortEpisodes } from '@/utils/sorting';
 
 type QcTab = 'pending' | 'done';
 type LifecycleFilter = 'ALL' | BroadcastLifecycleStatus;
@@ -30,6 +32,7 @@ export function QcPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<string>('date_desc');
   const { notifyApproval, notifySave } = useSuccessFeedback();
 
   // Reviewer queries: QC Pending and QC Done
@@ -111,6 +114,9 @@ export function QcPage() {
   const filteredPending = filterList(pendingQueue.data ?? []);
   const filteredCompleted = filterCompletedList(completedEpisodes);
 
+  const sortedPending = useMemo(() => sortEpisodes(filteredPending, sortBy), [filteredPending, sortBy]);
+  const sortedCompleted = useMemo(() => sortEpisodes(filteredCompleted, sortBy), [filteredCompleted, sortBy]);
+
   // For non-reviewers
   const minePending = filterList(
     (mine.data ?? []).filter((e) => e.status === 'PENDING_QC' || e.status === 'REJECTED'),
@@ -118,6 +124,9 @@ export function QcPage() {
   const mineDone = filterList(
     (mine.data ?? []).filter((e) => e.status === 'APPROVED'),
   );
+
+  const sortedMinePending = useMemo(() => sortEpisodes(minePending, sortBy), [minePending, sortBy]);
+  const sortedMineDone = useMemo(() => sortEpisodes(mineDone, sortBy), [mineDone, sortBy]);
 
   const decide = async (episodeId: string, decision: 'APPROVE' | 'REJECT') => {
     setBusy(true);
@@ -190,12 +199,21 @@ export function QcPage() {
           title="QC Status"
           description="Track the quality check status of your submitted episodes."
           actions={
-            <input
-              type="search"
-              placeholder="Search by title or program..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
+            <div className="row align-center wrap" style={{ gap: '0.5rem' }}>
+              <input
+                type="search"
+                placeholder="Search by title or program..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              <SortDropdown
+                value={sortBy}
+                onChange={setSortBy}
+                options={EPISODE_SORT_OPTIONS}
+                ariaLabel="Sort QC episodes"
+                id="qc-nonreviewer-sort"
+              />
+            </div>
           }
         />
 
@@ -244,7 +262,7 @@ export function QcPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {minePending.map((episode) => (
+                    {sortedMinePending.map((episode) => (
                       <tr key={episode.id}>
                         <td>
                           <Link to={`/admin/episodes/${episode.id}`}>{episode.title}</Link>
@@ -278,7 +296,7 @@ export function QcPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {mineDone.map((episode) => (
+                  {sortedMineDone.map((episode) => (
                     <tr key={episode.id}>
                       <td>
                         <Link to={`/admin/episodes/${episode.id}`}>{episode.title}</Link>
@@ -314,6 +332,13 @@ export function QcPage() {
               placeholder="Search by title or program..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            <SortDropdown
+              value={sortBy}
+              onChange={setSortBy}
+              options={EPISODE_SORT_OPTIONS}
+              ariaLabel="Sort QC episodes"
+              id="qc-reviewer-sort"
             />
             <button
               type="button"
@@ -445,7 +470,7 @@ export function QcPage() {
             </Empty>
           </section>
         ) : (
-          filteredPending.map((episode) => {
+          sortedPending.map((episode) => {
             const open = openId === episode.id;
             return (
               <section key={episode.id} className="card">
@@ -564,10 +589,10 @@ export function QcPage() {
           </Empty>
         </section>
       ) : (
-        filteredCompleted.map((episode, index) => {
+        sortedCompleted.map((episode, index) => {
           const isFirstOfGroup =
             lifecycleFilter === 'ALL' &&
-            (index === 0 || filteredCompleted[index - 1].lifecycleStatus !== episode.lifecycleStatus);
+            (index === 0 || sortedCompleted[index - 1].lifecycleStatus !== episode.lifecycleStatus);
           const canManageRelease = profile.role === 'ADMIN' || profile.role === 'PRODUCER';
 
           return (

@@ -74,7 +74,35 @@ export const can = {
   viewStorage: (role: UserRole): boolean => role === 'ADMIN',
 
   viewAnalytics: (role: UserRole): boolean => role === 'ADMIN',
+
+  /** Highest-privileged account: Super Admin has unrestricted administrative access. */
+  isSuperAdmin: (userOrEmail?: { email?: string | null } | string | null): boolean =>
+    isSuperAdmin(userOrEmail),
 };
+
+export const SUPER_ADMIN_EMAIL = 'vitcr@vit.ac.in';
+
+/**
+ * Checks whether an account or email address is the designated permanent Super Admin.
+ */
+export function isSuperAdmin(userOrEmail?: { email?: string | null } | string | null): boolean {
+  if (!userOrEmail) return false;
+  const email = typeof userOrEmail === 'string' ? userOrEmail : userOrEmail.email;
+  return email?.trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+}
+
+/**
+ * Returns the effective user role display label, properly reflecting "Super Admin"
+ * for the protected vitcr@vit.ac.in account.
+ */
+export function getEffectiveRoleLabel(
+  userOrEmail?: { email?: string | null; role?: UserRole } | string | null,
+  role?: UserRole,
+): string {
+  if (isSuperAdmin(userOrEmail)) return 'Super Admin';
+  const r = role ?? (typeof userOrEmail === 'object' && userOrEmail ? userOrEmail.role : undefined);
+  return r && ROLE_LABELS[r] ? ROLE_LABELS[r] : 'Administrator';
+}
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   ADMIN: 'Administrator',

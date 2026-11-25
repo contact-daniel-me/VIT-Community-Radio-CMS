@@ -1,9 +1,20 @@
 import { supabase } from '@/lib/supabase';
 import { AppError, assertWritten } from '@/lib/errors';
 import { unwrap } from '@/lib/query';
+import { isSuperAdmin, SUPER_ADMIN_EMAIL } from '@/lib/permissions';
 import type { ProfileRow, UserRole } from '@/types/database';
 
 export const userService = {
+  /**
+   * Helper to verify if a given user ID belongs to the protected Super Admin.
+   */
+  async isSuperAdmin(userId: string): Promise<boolean> {
+    const rows = await unwrap(
+      supabase.from('profiles').select('email').eq('id', userId).limit(1),
+    );
+    const email = rows[0]?.email;
+    return isSuperAdmin(email);
+  },
   async getUsers(): Promise<ProfileRow[]> {
     return unwrap(supabase.from('profiles').select('*').order('full_name'));
   },
@@ -66,17 +77,37 @@ export const userService = {
   },
 
   /**
-   * Admin only, enforced by a database trigger -- which also refuses to let an
-   * admin change their own role, so the station cannot be locked out.
+   * Admin only, enforced by database triggers and API guards.
+   * The Super Admin account (vitcr@vit.ac.in) role cannot be changed or downgraded by any administrator.
    */
   async updateUserRole(userId: string, role: UserRole): Promise<ProfileRow> {
+    const isSuper = await this.isSuperAdmin(userId);
+    if (isSuper) {
+      throw new AppError(
+        'PERMISSION',
+        `The Super Admin account (${SUPER_ADMIN_EMAIL}) role is permanent and cannot be modified or downgraded.`,
+      );
+    }
     const rows = await unwrap(
       supabase.from('profiles').update({ role }).eq('id', userId).select('*'),
     );
     return assertWritten(rows, 'user');
   },
 
+  /**
+   * Admin only.
+   * The Super Admin account (vitcr@vit.ac.in) cannot be deactivated or suspended.
+   */
   async setUserActive(userId: string, active: boolean): Promise<ProfileRow> {
+    if (!active) {
+      const isSuper = await this.isSuperAdmin(userId);
+      if (isSuper) {
+        throw new AppError(
+          'PERMISSION',
+          `The Super Admin account (${SUPER_ADMIN_EMAIL}) is permanently protected and cannot be deactivated.`,
+        );
+      }
+    }
     const rows = await unwrap(
       supabase.from('profiles').update({ active }).eq('id', userId).select('*'),
     );
@@ -86,16 +117,16 @@ export const userService = {
   /**
    * Permanently remove an account.
    *
-   * Deleting the auth user is not something the anon key may do, and the
-   * service-role key must never reach the browser, so this goes through the
-   * delete_user SECURITY DEFINER function (migration 15). Every rule -- admin
-   * only, never yourself, never the last administrator, and never an account
-   * with station records attached -- lives in there, not here.
-   *
-   * The message the database returns already names what is attached and says
-   * to deactivate instead, so it is passed straight through.
+   * The Super Admin account (vitcr@vit.ac.in) is permanently protected from deletion.
    */
   async deleteUser(userId: string): Promise<{ id: string; email: string; full_name: string }> {
+    const isSuper = await this.isSuperAdmin(userId);
+    if (isSuper) {
+      throw new AppError(
+        'PERMISSION',
+        `The Super Admin account (${SUPER_ADMIN_EMAIL}) is permanently protected and cannot be deleted.`,
+      );
+    }
     return unwrap(supabase.rpc('delete_user', { p_user_id: userId }));
   },
 
@@ -103,12 +134,22 @@ export const userService = {
    * Set or reset a user's password.
    *
    * Only administrators can change user passwords.
-   * Minimum password length is 8 characters.
+   * Other administrators cannot reset the Super Admin's password.
    */
   async updateUserPassword(
     userId: string,
     newPassword: string,
   ): Promise<{ id: string; email: string; full_name: string }> {
+    const isSuper = await this.isSuperAdmin(userId);
+    if (isSuper) {
+      const { data: authData } = await supabase.auth.getUser();
+      if (authData?.user?.id !== userId) {
+        throw new AppError(
+          'PERMISSION',
+          'Other administrators cannot reset the Super Admin password.',
+        );
+      }
+    }
     return unwrap(
       supabase.rpc('admin_set_user_password', {
         p_user_id: userId,

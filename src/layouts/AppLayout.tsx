@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { Logo } from '@/components/site/Logo';
 import { InstallAppButton } from '@/components/pwa';
-import { can, ROLE_LABELS } from '@/lib/permissions';
+import { can, getEffectiveRoleLabel } from '@/lib/permissions';
 import type { UserRole } from '@/types/database';
 import { YoyoToast } from '@/components/dashboard/YoyoToast';
 import { yoyoNotificationService } from '@/services/yoyoNotificationService';
@@ -59,7 +59,7 @@ export function AppLayout() {
           </Link>
           <div className="app-user">
             <span>
-              {profile.full_name} &middot; {ROLE_LABELS[profile.role]}
+              {profile.full_name} &middot; {getEffectiveRoleLabel(profile)}
             </span>
             <InstallAppButton />
             <button

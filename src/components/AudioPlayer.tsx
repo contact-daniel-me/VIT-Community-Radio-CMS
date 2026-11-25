@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
+import { useContext, useEffect, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
+import { AuthContext } from '@/hooks/authContext';
 import { audioService } from '@/services/audioService';
 import { errorMessage } from '@/lib/errors';
+import { getRandomMindfulAudioMessage, resolveUserName } from '@/utils/mindfulAudioMessages';
 
 export interface AudioPlayerProps {
   storagePath: string | null | undefined;
@@ -9,6 +11,7 @@ export interface AudioPlayerProps {
   showWaveform?: boolean;
   onPlayingChange?: (isPlaying: boolean) => void;
   className?: string;
+  userName?: string;
 }
 
 // 60-band precision spectrum profile covering the full container width from sub-bass to air frequencies
@@ -107,7 +110,16 @@ export function AudioPlayer({
   showWaveform = true,
   onPlayingChange,
   className,
+  userName,
 }: AudioPlayerProps) {
+  // Safe authentication profile retrieval (works gracefully both inside and outside AuthProvider)
+  const authContext = useContext(AuthContext);
+  const resolvedName = userName || resolveUserName(authContext?.profile?.full_name || authContext?.profile?.email);
+
+  const [loadingMessage, setLoadingMessage] = useState<string>(() =>
+    getRandomMindfulAudioMessage(resolvedName)
+  );
+
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -124,6 +136,7 @@ export function AudioPlayer({
   const animFrameRef = useRef<number | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const freqDataRef = useRef<Uint8Array | null>(null);
+  const isInitialMountRef = useRef(true);
 
   useEffect(() => {
     let active = true;
@@ -136,6 +149,12 @@ export function AudioPlayer({
     setBarScales(WAVE_BARS.map((b) => b.idleScale));
     onPlayingChange?.(false);
 
+    // Keep chosen message stable for the current session; update only when switching audio files
+    if (!isInitialMountRef.current && storagePath) {
+      setLoadingMessage(getRandomMindfulAudioMessage(resolvedName));
+    }
+    isInitialMountRef.current = false;
+
     if (!storagePath) return;
 
     audioService
@@ -147,7 +166,7 @@ export function AudioPlayer({
       active = false;
       onPlayingChange?.(false);
     };
-  }, [storagePath, onPlayingChange]);
+  }, [storagePath, onPlayingChange, resolvedName]);
 
   // Real-time animation loop synchronized to live audio playback
   useEffect(() => {
@@ -369,7 +388,7 @@ export function AudioPlayer({
 
   if (!storagePath) return <p className="small muted">No audio uploaded.</p>;
   if (error) return <p className="small muted">{error}</p>;
-  if (!url) return <p className="small muted">Preparing audio...</p>;
+  if (!url) return <p className="small muted">{loadingMessage}</p>;
 
   const activeBarIndex = Math.floor(progress * WAVE_BARS.length);
 

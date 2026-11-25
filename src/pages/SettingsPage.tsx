@@ -5,7 +5,7 @@ import { useSuccessFeedback } from '@/hooks/useSuccessFeedback';
 import { Banner, PageHeader } from '@/components/ui';
 import { authService } from '@/services/authService';
 import { yoyoNotificationService } from '@/services/yoyoNotificationService';
-import { ROLE_LABELS, ROLE_SUMMARY } from '@/lib/permissions';
+import { ROLE_SUMMARY, getEffectiveRoleLabel, isSuperAdmin } from '@/lib/permissions';
 import { errorMessage } from '@/lib/errors';
 import { STATION_TIMEZONE } from '@/utils/datetime';
 
@@ -130,9 +130,11 @@ export function SettingsPage() {
             </div>
             <div>
               <label htmlFor="p-role">Role</label>
-              <input id="p-role" value={ROLE_LABELS[profile.role]} readOnly disabled />
+              <input id="p-role" value={getEffectiveRoleLabel(profile)} readOnly disabled />
               <p className="small muted" style={{ margin: '0.25rem 0 0' }}>
-                {ROLE_SUMMARY[profile.role]} Only an administrator can change this.
+                {isSuperAdmin(profile)
+                  ? 'Permanent Super Administrator with full, unrestricted administrative access and database-level protection.'
+                  : `${ROLE_SUMMARY[profile.role]} Only an administrator can change this.`}
               </p>
             </div>
             <div>

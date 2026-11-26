@@ -455,7 +455,7 @@ Deno.serve(async (req: Request) => {
           .maybeSingle();
 
         const isAdminOrProducer = profile.role === 'ADMIN' || profile.role === 'PRODUCER';
-        const isOwnerRj = profile.role === 'RJ' && (episode?.created_by === profile.id || episode?.assigned_rj === profile.id);
+        const isOwnerRj = (profile.role === 'RJ' || profile.role === 'QC') && (episode?.created_by === profile.id || episode?.assigned_rj === profile.id);
         const isDraftOrRejected = episode?.status === 'DRAFT' || episode?.status === 'REJECTED';
 
         if (!isAdminOrProducer && (!isOwnerRj || !isDraftOrRejected)) {

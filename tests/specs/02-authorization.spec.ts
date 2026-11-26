@@ -12,6 +12,7 @@ describe('row level security', () => {
   let rjOwner: string;
   let rjOther: string;
   let qc: string;
+  let editor: string;
   let programId: string;
   let ownedEpisode: string;
   let approvedEpisode: string;
@@ -23,6 +24,7 @@ describe('row level security', () => {
     rjOwner = await db.createUser({ email: 'rj1@vit.ac.in', fullName: 'RJ One', role: 'RJ' });
     rjOther = await db.createUser({ email: 'rj2@vit.ac.in', fullName: 'RJ Two', role: 'RJ' });
     qc = await db.createUser({ email: 'qc1@vit.ac.in', fullName: 'QC One', role: 'QC' });
+    editor = await db.createUser({ email: 'ed1@vit.ac.in', fullName: 'Editor One', role: 'EDITOR' });
 
     const program = await db.asUser<{ id: string }>(
       producer,
@@ -265,14 +267,36 @@ describe('row level security', () => {
     }
   });
 
-  it('stops QC from putting the station on air', async () => {
+  it('allows QC to put the station on air like an RJ, but stops non-on-air roles', async () => {
     const slot = await db.asUser<{ id: string }>(
       producer,
       `select id from public.schedule_episode($1, $2, $3::timestamptz, $4::timestamptz, null)`,
       [programId, approvedEpisode, minutesFromNow(700), minutesFromNow(760)],
     );
+    // QC inherits RJ on-air permissions and can start broadcast
+    const state = await db.asUser<{ status: string; current_schedule_id: string }>(
+      qc,
+      `select status, current_schedule_id from public.start_broadcast($1)`,
+      [slot[0].id],
+    );
+    expect(state[0].status).toBe('ON_AIR');
+    expect(state[0].current_schedule_id).toBe(slot[0].id);
+
+    // End broadcast with QC as well
+    const offState = await db.asUser<{ status: string }>(
+      qc,
+      `select status from public.end_broadcast()`,
+    );
+    expect(offState[0].status).toBe('OFFLINE');
+
+    // Non-on-air role (EDITOR) is stopped
+    const slot2 = await db.asUser<{ id: string }>(
+      producer,
+      `select id from public.schedule_episode($1, $2, $3::timestamptz, $4::timestamptz, null)`,
+      [programId, approvedEpisode, minutesFromNow(1200), minutesFromNow(1260)],
+    );
     await expectFailure(
-      () => db.asUser(qc, `select public.start_broadcast($1)`, [slot[0].id]),
+      () => db.asUser(editor, `select public.start_broadcast($1)`, [slot2[0].id]),
       /not allowed to put the station on air/i,
     );
   });

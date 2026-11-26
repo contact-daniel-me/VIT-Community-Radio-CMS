@@ -47,7 +47,7 @@ export function EpisodeDetailPage() {
     () => (episodeId ? episodeService.getEpisodeScheduleSummaries([episodeId]) : Promise.resolve(new Map())),
     [episodeId],
   );
-  const rjs = useAsync(() => userService.getActiveUsersByRole('RJ'), []);
+  const rjs = useAsync(() => userService.getActiveRjs(), []);
 
   useScheduledTransitionRefresh(
     [

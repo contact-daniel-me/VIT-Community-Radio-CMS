@@ -53,7 +53,7 @@ export const can = {
   schedule: (role: UserRole): boolean => role === 'ADMIN' || role === 'PRODUCER',
 
   goLive: (role: UserRole): boolean =>
-    role === 'ADMIN' || role === 'PRODUCER' || role === 'RJ',
+    role === 'ADMIN' || role === 'PRODUCER' || role === 'RJ' || role === 'QC',
 
   archiveEpisode: (role: UserRole): boolean => role === 'ADMIN' || role === 'PRODUCER',
 
@@ -78,6 +78,14 @@ export const can = {
   /** Highest-privileged account: Super Admin has unrestricted administrative access. */
   isSuperAdmin: (userOrEmail?: { email?: string | null } | string | null): boolean =>
     isSuperAdmin(userOrEmail),
+
+  /** Whether the role can act as an RJ (includes full RJ capabilities: studio booking, audio upload, episode creation/editing, going on air) */
+  actAsRj: (role: UserRole): boolean =>
+    role === 'RJ' || role === 'QC' || role === 'ADMIN' || role === 'PRODUCER',
+
+  /** Whether the user possesses RJ capabilities (RJ or QC) */
+  hasRjCapabilities: (role: UserRole): boolean =>
+    role === 'RJ' || role === 'QC',
 };
 
 export const SUPER_ADMIN_EMAIL = 'vitcr@vit.ac.in';
@@ -117,7 +125,7 @@ export const ROLE_SUMMARY: Record<UserRole, string> = {
   ADMIN: 'Full access to content, scheduling, users and settings.',
   PRODUCER: 'Manages programmes, episodes, audio and the schedule.',
   RJ: 'Books the studio, records and uploads shows, and goes on air.',
-  QC: 'Reviews finished audio, approves or rejects it for broadcast, books the studio, and uploads recordings.',
+  QC: 'Reviews finished audio, approves or rejects it for broadcast, and has full RJ capabilities: books the studio, records/uploads shows, and goes on air.',
   EDITOR: 'Cuts and returns the audio for shows assigned to them.',
   SECTION_HEAD: 'Approves show scripts before recording.',
 };

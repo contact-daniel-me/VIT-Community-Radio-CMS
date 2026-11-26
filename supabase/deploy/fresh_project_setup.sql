@@ -1215,7 +1215,7 @@ declare
   v_schedule public.schedules%rowtype;
   v_state    public.broadcast_state%rowtype;
 begin
-  if v_role is null or v_role not in ('ADMIN', 'PRODUCER', 'RJ') then
+  if v_role is null or v_role not in ('ADMIN', 'PRODUCER', 'RJ', 'QC') then
     raise exception 'You are not allowed to put the station on air' using errcode = '42501';
   end if;
 
@@ -1274,7 +1274,7 @@ declare
   v_state public.broadcast_state%rowtype;
   v_schedule_id uuid;
 begin
-  if v_role is null or v_role not in ('ADMIN', 'PRODUCER', 'RJ') then
+  if v_role is null or v_role not in ('ADMIN', 'PRODUCER', 'RJ', 'QC') then
     raise exception 'You are not allowed to take the station off air' using errcode = '42501';
   end if;
 

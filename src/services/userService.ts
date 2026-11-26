@@ -31,6 +31,20 @@ export const userService = {
   },
 
   /**
+   * Returns all active users who can function as an RJ (both RJ and QC roles).
+   */
+  async getActiveRjs(): Promise<ProfileRow[]> {
+    return unwrap(
+      supabase
+        .from('profiles')
+        .select('*')
+        .in('role', ['RJ', 'QC'])
+        .eq('active', true)
+        .order('full_name'),
+    );
+  },
+
+  /**
    * Find a registered user by email address.
    *
    * Returns null when nobody has registered with that address -- which is the

@@ -89,7 +89,7 @@ export function EpisodesPage() {
   };
 
   const programs = useAsync(() => programService.getPrograms(), []);
-  const rjs = useAsync(() => userService.getActiveUsersByRole('RJ'), []);
+  const rjs = useAsync(() => userService.getActiveRjs(), []);
 
   const counts = useAsync(
     () =>

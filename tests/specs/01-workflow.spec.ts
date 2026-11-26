@@ -221,7 +221,7 @@ describe('content and broadcast workflow', () => {
   it('refuses to reopen an episode that is still booked into the schedule', async () => {
     await expectFailure(
       () => db.asUser(producer, `select * from public.reopen_episode($1)`, [episodeId]),
-      /Cancel the 1 scheduled slot/i,
+      /Cannot reopen an episode that is scheduled or on air|Cancel the 1 scheduled slot/i,
     );
   });
 

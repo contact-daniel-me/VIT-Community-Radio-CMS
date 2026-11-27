@@ -502,7 +502,6 @@ export function DashboardPage() {
               {can.reviewQC(profile.role) && (
                 <QuickAction to="/qc" label="Review QC" icon={<CheckCircleIcon />} colorClass="metric-green" />
               )}
-              <QuickAction to="/audio" label="Audio Library" icon={<FolderIcon />} colorClass="metric-blue" />
               <QuickAction to="/admin/episodes" label="Manage Episodes" icon={<MusicIcon />} colorClass="metric-purple" />
             </div>
           </section>
@@ -707,7 +706,7 @@ export function DashboardPage() {
                 className="button small secondary"
                 style={{ display: 'block', textAlign: 'center' }}
               >
-                View Audio Library →
+                View Episodes →
               </Link>
             </section>
           ) : (

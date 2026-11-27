@@ -26,7 +26,6 @@ const NAV: NavItem[] = [
   { to: '/bookings', label: 'Bookings', visible: () => true },
   { to: '/admin/episodes', label: 'Episodes', visible: () => true },
   { to: '/qc', label: 'QC', visible: () => true },
-  { to: '/audio', label: 'Audio Library', visible: (role) => can.viewAudioLibrary(role) },
   { to: '/users', label: 'Users', visible: (role) => can.manageUsers(role) },
   { to: '/badges', label: 'Badges', visible: () => true },
   { to: '/feedback', label: 'Feedback & Ideas', visible: (role) => !can.manageFeedback(role) },

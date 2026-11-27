@@ -19,7 +19,6 @@ const EpisodesPage = lazy(() => import('@/pages/EpisodesPage').then(m => ({ defa
 const EpisodeDetailPage = lazy(() => import('@/pages/EpisodeDetailPage').then(m => ({ default: m.EpisodeDetailPage })));
 const QcPage = lazy(() => import('@/pages/QcPage').then(m => ({ default: m.QcPage })));
 const SchedulePage = lazy(() => import('@/pages/SchedulePage').then(m => ({ default: m.SchedulePage })));
-const AudioLibraryPage = lazy(() => import('@/pages/AudioLibraryPage').then(m => ({ default: m.AudioLibraryPage })));
 const UsersPage = lazy(() => import('@/pages/UsersPage').then(m => ({ default: m.UsersPage })));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then(m => ({ default: m.SettingsPage })));
 const StudioPublicPage = lazy(() => import('@/pages/StudioPublicPage').then(m => ({ default: m.StudioPublicPage })));
@@ -166,11 +165,7 @@ export default function App() {
                 />
                 <Route
                   path="audio"
-                  element={
-                    <RequireRole allow={can.viewAudioLibrary}>
-                      <AudioLibraryPage />
-                    </RequireRole>
-                  }
+                  element={<Navigate to="/admin/episodes" replace />}
                 />
                 <Route
                   path="users"

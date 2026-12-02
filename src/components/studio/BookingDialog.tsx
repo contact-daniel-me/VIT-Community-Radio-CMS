@@ -13,12 +13,16 @@ import type { ProfileRow, ScriptApproval, ShowLanguage, StudioBookingRow } from 
 import { holidayService, parseHolidaySlots } from '@/services/holidayService';
 import { analyticsService } from '@/services/analyticsService';
 import {
+  STUDIOS,
   formatBookingDate,
   formatSlotTime,
   getDisplayShowName,
+  getStudioLabel,
   isDateInPast,
   isPast,
+  normalizeStudioId,
   withinNoticeWindow,
+  type StudioId,
 } from '@/utils/studio';
 
 const LANGUAGES: ShowLanguage[] = ['TAMIL', 'ENGLISH', 'HINDI', 'TELUGU', 'MALAYALAM'];
@@ -66,7 +70,7 @@ export function BookingDialog({
   onClose,
   onBooked,
 }: {
-  slot: { date: string; start: string; end: string };
+  slot: { date: string; start: string; end: string; studioName?: StudioId };
   profile: ProfileRow;
   isAdmin?: boolean;
   existingBooking?: BookingWithPeople | StudioBookingRow | null;
@@ -124,6 +128,8 @@ export function BookingDialog({
     [isAdmin],
   );
 
+  const initialStudio = normalizeStudioId(slot.studioName ?? 'Studio 1');
+
   const [form, setForm] = useState<BookingInput>({
     booking_date: slot.date,
     start_time: slot.start,
@@ -136,13 +142,45 @@ export function BookingDialog({
     notes: '',
     override_reason: '',
     rj_id: profile.id,
-    studio_name: 'Studio 1',
-    is_override: isAdmin,
+    studio_name: initialStudio,
+    is_override: false,
   });
 
   const slotDate = isAdmin ? form.booking_date : slot.date;
   const slotStart = isAdmin ? form.start_time : slot.start;
   const slotEnd = getSlotEndTime(slotStart);
+  const selectedStudio = normalizeStudioId(form.studio_name);
+
+  const [dynamicConflict, setDynamicConflict] = useState<BookingWithPeople | StudioBookingRow | null>(
+    existingBooking,
+  );
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    // Check live conflict specifically for the chosen date + time + studio
+    void bookingService
+      .getActiveBookingForSlot(slotDate, slotStart, selectedStudio, slotEnd)
+      .then((found) => {
+        if (!cancelled) setDynamicConflict(found);
+      })
+      .catch(() => {
+        // Fallback to passed existingBooking if matching studio/date/time
+        if (!cancelled) {
+          const fallbackMatch =
+            existingBooking &&
+            existingBooking.booking_date === slotDate &&
+            existingBooking.start_time.slice(0, 5) === slotStart.slice(0, 5) &&
+            normalizeStudioId(existingBooking.studio_name) === selectedStudio
+              ? existingBooking
+              : null;
+          setDynamicConflict(fallbackMatch);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, slotDate, slotStart, slotEnd, selectedStudio, existingBooking]);
 
   const isSlotPast = isPast(slotDate, slotStart);
   const insideNotice = withinNoticeWindow(slotDate, slotStart);
@@ -153,11 +191,14 @@ export function BookingDialog({
   const isLunch = startMinutes >= 13 * 60 && startMinutes < 14 * 60;
   const isOutsideHours = startMinutes < 9 * 60 || startMinutes >= 20 * 60;
 
+  const activeConflictSource = dynamicConflict ?? existingBooking;
   const slotConflict =
-    existingBooking &&
-    existingBooking.booking_date === slotDate &&
-    existingBooking.start_time.slice(0, 5) === slotStart.slice(0, 5)
-      ? existingBooking
+    activeConflictSource &&
+    activeConflictSource.status !== 'CANCELLED' &&
+    activeConflictSource.booking_date === slotDate &&
+    activeConflictSource.start_time.slice(0, 5) === slotStart.slice(0, 5) &&
+    normalizeStudioId(activeConflictSource.studio_name) === selectedStudio
+      ? activeConflictSource
       : null;
 
   const detectedRestrictions: string[] = [];
@@ -281,11 +322,12 @@ export function BookingDialog({
     setBusy(true);
     setError(null);
     try {
-      const effectiveIsOverride = isAdmin || (insideNotice && mayOverride);
+      const effectiveIsOverride = isAdmin ? isRestrictedSlot : (insideNotice && mayOverride);
       const effectiveRjId = isAdmin && form.rj_id ? form.rj_id : profile.id;
       const effectiveOverrideReason = effectiveIsOverride
         ? (form.override_reason?.trim() || 'Administrator booking override')
         : null;
+      const allowConflictOverride = Boolean(isAdmin && slotConflict && overrideConfirmed);
       if (bookingType === 'tour') {
         const title = tourShowTitle.trim();
         let finalProgramId = '';
@@ -350,8 +392,9 @@ export function BookingDialog({
             notes: effectiveNotes,
             override_reason: effectiveOverrideReason,
             rj_id: effectiveRjId,
-            studio_name: form.studio_name || 'Studio 1',
+            studio_name: selectedStudio,
             is_override: effectiveIsOverride,
+            allow_conflict_override: allowConflictOverride,
           },
           effectiveRjId,
           profile.id,
@@ -449,6 +492,7 @@ export function BookingDialog({
             start_time: slotStart,
             program_id: finalProgramId,
             notes: effectiveNotes.trim() || null,
+            studio_name: selectedStudio,
           },
           profile.id,
         );
@@ -475,8 +519,9 @@ export function BookingDialog({
             notes: effectiveNotes.trim() || null,
             override_reason: effectiveOverrideReason,
             rj_id: effectiveRjId,
-            studio_name: form.studio_name || 'Studio 1',
+            studio_name: selectedStudio,
             is_override: effectiveIsOverride,
+            allow_conflict_override: allowConflictOverride,
           },
           effectiveRjId,
           profile.id,
@@ -550,12 +595,8 @@ export function BookingDialog({
             <p className="dialog-slot">
               {formatSlotTime(slotStart)} &ndash; {formatSlotTime(slotEnd)}
               <span className="dialog-dot">&middot;</span>30 minutes
-              {isAdmin && form.studio_name && (
-                <>
-                  <span className="dialog-dot">&middot;</span>
-                  <span style={{ fontWeight: 600 }}>{form.studio_name}</span>
-                </>
-              )}
+              <span className="dialog-dot">&middot;</span>
+              <span style={{ fontWeight: 600 }}>{getStudioLabel(selectedStudio)}</span>
             </p>
           </div>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
@@ -736,12 +777,17 @@ export function BookingDialog({
                         <label htmlFor="b-admin-studio">Studio selection</label>
                         <select
                           id="b-admin-studio"
-                          value={form.studio_name ?? 'Studio 1'}
-                          onChange={(e) => setForm({ ...form, studio_name: e.target.value })}
+                          value={selectedStudio}
+                          onChange={(e) => {
+                            setForm({ ...form, studio_name: e.target.value as StudioId });
+                            setOverrideConfirmed(false);
+                          }}
                         >
-                          <option value="Studio 1">Studio 1 (Main On-Air Studio)</option>
-                          <option value="Studio 2">Studio 2 (Production Studio)</option>
-                          <option value="Studio 3">Studio 3 (Podcast Suite)</option>
+                          {STUDIOS.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.fullLabel}
+                            </option>
+                          ))}
                         </select>
                       </div>
                     </div>
@@ -1198,17 +1244,15 @@ export function BookingDialog({
                           : 'Studio Booking'
                   }
                 />
+                <Row label="Studio" value={getStudioLabel(selectedStudio)} />
                 {isAdmin && (
-                  <>
-                    <Row label="Studio" value={form.studio_name || 'Studio 1'} />
-                    <Row
-                      label="RJ / Host"
-                      value={
-                        (usersList.data ?? []).find((u) => u.id === form.rj_id)?.full_name ||
-                        (form.rj_id === profile.id ? `${profile.full_name} (Self)` : 'Station Member')
-                      }
-                    />
-                  </>
+                  <Row
+                    label="RJ / Host"
+                    value={
+                      (usersList.data ?? []).find((u) => u.id === form.rj_id)?.full_name ||
+                      (form.rj_id === profile.id ? `${profile.full_name} (Self)` : 'Station Member')
+                    }
+                  />
                 )}
                 <Row
                   label="Show"
@@ -1322,9 +1366,7 @@ export function BookingDialog({
 
               <dl className="review">
                 <Row label="Booking type" value={bookingType === 'tour' ? 'Studio Tour' : (isAdmin && isRestrictedSlot ? 'Admin Override Booking' : 'Studio Booking')} />
-                {isAdmin && form.studio_name && (
-                  <Row label="Studio" value={form.studio_name} />
-                )}
+                <Row label="Studio" value={getStudioLabel(created.studio_name ?? selectedStudio)} />
                 {isAdmin && (
                   <Row
                     label="RJ / Host"

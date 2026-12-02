@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAsync } from '@/hooks/useAsync';
 import { useAuth } from '@/hooks/useAuth';
 import { StudioCalendar, StudioDayList } from '@/components/studio/StudioCalendar';
 import { BookingDialog } from '@/components/studio/BookingDialog';
+import { BookingManageDialog } from '@/components/studio/BookingManageDialog';
 import { BookingNotesDialog } from '@/components/studio/BookingNotesDialog';
 import { FunnyLoading, UnifiedStatusBadge } from '@/components/ui';
 import { bookingService, type BookingWithPeople } from '@/services/bookingService';
 import { can } from '@/lib/permissions';
 import type { CalendarSlot } from '@/utils/studio';
 import {
+  STUDIOS,
   addDays,
   addMonths,
   addYears,
@@ -18,23 +20,44 @@ import {
   formatSlotTime,
   getDisplayNotes,
   getDisplayShowName,
+  getStudioLabel,
+  getStudioShortLabel,
+  hasStudioConflict,
   isoDate,
   mondayOf,
+  normalizeStudioId,
   weekdaysFrom,
+  type StudioFilter,
+  type StudioId,
+  type StudioSlotEntry,
 } from '@/utils/studio';
+
+interface SelectedSlot {
+  date: string;
+  start: string;
+  end: string;
+  studioName: StudioId;
+  existingBooking?: BookingWithPeople | null;
+}
+
+interface PromptState {
+  slot: CalendarSlot;
+  studio: StudioSlotEntry;
+}
 
 /**
  * The studio calendar and historical bookings overview.
  *
- * Works signed out for upcoming availability.
- * For administrators, provides full historical navigation across past weeks,
- * months, and years with detailed historical booking records and empty states.
+ * Supports three independent studios (Studio 1, Studio 2, Studio 3), per-studio
+ * filtering, administrator override/manual booking, and full booking management.
  */
 export function StudioAvailability({ showHeading = true }: { showHeading?: boolean } = {}) {
   const { session, profile } = useAuth();
   const [monday, setMonday] = useState(() => mondayOf(new Date()));
-  const [selected, setSelected] = useState<CalendarSlot | null>(null);
-  const [prompt, setPrompt] = useState<CalendarSlot | null>(null);
+  const [studioFilter, setStudioFilter] = useState<StudioFilter>('ALL');
+  const [selected, setSelected] = useState<SelectedSlot | null>(null);
+  const [prompt, setPrompt] = useState<PromptState | null>(null);
+  const [managingBooking, setManagingBooking] = useState<BookingWithPeople | null>(null);
   const [viewingNotesBooking, setViewingNotesBooking] = useState<BookingWithPeople | null>(null);
   const [activeDay, setActiveDay] = useState(() => {
     const today = isoDate(new Date());
@@ -47,10 +70,19 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
   const isAdmin = profile ? can.viewHistoricalCalendar(profile.role) : false;
   const today = isoDate(new Date());
   const thisWeek = mondayOf(new Date());
+  const days = useMemo(() => weekdaysFrom(monday), [monday]);
 
   const week = useAsync(
-    () => bookingService.getWeek(monday, profile?.id ?? null),
-    [monday, profile?.id],
+    () => bookingService.getWeek(monday, profile?.id ?? null, studioFilter),
+    [monday, profile?.id, studioFilter],
+  );
+
+  const weekBookings = useAsync(
+    () =>
+      isAdmin
+        ? bookingService.getBookingsForRange(days[0], days[days.length - 1])
+        : Promise.resolve([] as BookingWithPeople[]),
+    [isAdmin, monday],
   );
 
   const activeBookings = useAsync(
@@ -62,61 +94,83 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
   );
 
   useEffect(() => {
-    const days = weekdaysFrom(monday);
     if (!days.includes(activeDay)) setActiveDay(days[0]);
-  }, [monday, activeDay]);
+  }, [days, activeDay]);
 
   const refresh = useCallback(() => {
     void week.reload();
-    if (isAdmin) void activeBookings.reload();
-  }, [week, activeBookings, isAdmin]);
+    if (isAdmin) {
+      void activeBookings.reload();
+      void weekBookings.reload();
+    }
+  }, [week, activeBookings, weekBookings, isAdmin]);
 
-  const onSelect = (slot: CalendarSlot) => {
+  const onSelect = (slot: CalendarSlot, studioEntry: StudioSlotEntry) => {
     setActiveDay(slot.date);
 
     if (isAdmin) {
-      // Administrator override: can manually book any slot (past, booked, lunch, blocked, notice, mine, available)
+      const allAdminBookings = [...(weekBookings.data ?? []), ...(activeBookings.data ?? [])];
+      const matchedBooking = hasStudioConflict(
+        allAdminBookings,
+        slot.date,
+        slot.start,
+        slot.end,
+        studioEntry.studioId,
+      );
+
+      if (matchedBooking) {
+        setPrompt(null);
+        setSelected(null);
+        setManagingBooking(matchedBooking);
+        return;
+      }
+
+      // Free or restricted unbooked studio slot: open booking form with date, time & studio pre-populated
       setPrompt(null);
-      setSelected(slot);
+      setSelected({
+        date: slot.date,
+        start: slot.start,
+        end: slot.end,
+        studioName: studioEntry.studioId,
+        existingBooking: null,
+      });
       return;
     }
 
-    if (slot.state === 'PAST') {
-      // Past dates are not bookable for regular users.
+    if (studioEntry.state === 'PAST' || studioEntry.state === 'BOOKED' || studioEntry.state === 'LUNCH') {
       setSelected(null);
       return;
     }
-    if (slot.state === 'BOOKED') {
-      // Booked slots cannot be reserved by regular users.
-      setSelected(null);
+    if (studioEntry.state === 'BLOCKED') {
+      setPrompt({ slot, studio: studioEntry });
       return;
     }
-    if (slot.state === 'BLOCKED') {
-      setPrompt(slot);
+    if (!signedIn || !mayBook || studioEntry.state === 'MINE') {
+      setPrompt({ slot, studio: studioEntry });
       return;
     }
-    if (!signedIn) {
-      // Never pretend to book. Explain what signing in would allow.
-      setPrompt(slot);
-      return;
-    }
-    if (!mayBook || slot.state === 'MINE') {
-      setPrompt(slot);
-      return;
-    }
+
     setPrompt(null);
-    setSelected(slot);
+    setSelected({
+      date: slot.date,
+      start: slot.start,
+      end: slot.end,
+      studioName: studioEntry.studioId,
+    });
   };
 
-  const days = weekdaysFrom(monday);
   const activeDayObj = week.data?.find((d) => d.date === activeDay);
   const activeDayIsBlocked = activeDayObj?.isBlocked;
   const activeHolidayReason = activeDayObj?.holidayReason;
 
+  const filteredDayBookings = useMemo(() => {
+    const list = activeBookings.data ?? [];
+    if (studioFilter === 'ALL') return list;
+    return list.filter((b) => normalizeStudioId(b.studio_name) === studioFilter);
+  }, [activeBookings.data, studioFilter]);
+
   return (
     <section className="section" id="studio">
-      {/* The CMS supplies its own PageHeader, so the section heading would be a
-          duplicate there. */}
       {showHeading && (
         <div className="section-head">
           <div>
@@ -124,7 +178,7 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
             <h2 className="section-title">Studio availability</h2>
           </div>
           <p className="section-note">
-            Monday&ndash;Sunday &middot; 9:00 AM&ndash;8:00 PM &middot; 30-minute slots
+            Monday&ndash;Sunday &middot; 9:00 AM&ndash;8:00 PM &middot; 30-minute slots &middot; 3 Studios
           </p>
         </div>
       )}
@@ -174,9 +228,8 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                       date: activeDay,
                       start: '08:30',
                       end: '09:00',
-                      isLunch: false,
-                      state: 'AVAILABLE',
-                      booking: null,
+                      studioName: studioFilter === 'ALL' ? 'Studio 1' : studioFilter,
+                      existingBooking: null,
                     });
                   }}
                   title="Manually book any slot including off-hours"
@@ -265,6 +318,32 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
           </div>
         </div>
 
+        {/* Studio Filter Bar */}
+        <div className="studio-filter-bar" role="group" aria-label="Filter calendar by studio">
+          <span className="studio-filter-label">Studio filter:</span>
+          <div className="studio-filter-pills">
+            <button
+              type="button"
+              className={`studio-filter-pill ${studioFilter === 'ALL' ? 'is-active' : ''}`}
+              aria-pressed={studioFilter === 'ALL'}
+              onClick={() => setStudioFilter('ALL')}
+            >
+              All Studios
+            </button>
+            {STUDIOS.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className={`studio-filter-pill ${studioFilter === s.id ? 'is-active' : ''}`}
+                aria-pressed={studioFilter === s.id}
+                onClick={() => setStudioFilter(s.id)}
+              >
+                {s.fullLabel}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {week.loading ? (
           <div className="cal-skeleton" aria-hidden="true">
             {Array.from({ length: 5 }).map((_, row) => (
@@ -291,6 +370,8 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                 onPickDate={setActiveDay}
                 isAdmin={isAdmin}
                 today={today}
+                studioFilter={studioFilter}
+                adminBookings={weekBookings.data ?? []}
               />
             </div>
             <div className="studio-mobile">
@@ -302,6 +383,8 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                 onSelect={onSelect}
                 isAdmin={isAdmin}
                 today={today}
+                studioFilter={studioFilter}
+                adminBookings={weekBookings.data ?? []}
               />
             </div>
           </>
@@ -330,6 +413,7 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
               <div className="row align-center wrap" style={{ gap: '0.5rem' }}>
                 <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 650 }}>
                   Studio Bookings &middot; {formatBookingDate(activeDay)}
+                  {studioFilter !== 'ALL' ? ` (${getStudioLabel(studioFilter)})` : ''}
                 </h3>
                 {activeDay < today ? (
                   <span className="badge badge-grey">Historical</span>
@@ -346,7 +430,7 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                   color: 'var(--ink-faint)',
                 }}
               >
-                Comprehensive records of studio sessions, RJ allocations, and statuses for this date.
+                Comprehensive records of studio sessions, studio allocations, RJs, and statuses for this date.
               </p>
             </div>
 
@@ -375,7 +459,7 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
             </p>
           ) : activeBookings.error ? (
             <p className="section-empty">Could not load bookings for this date.</p>
-          ) : (activeBookings.data?.length ?? 0) === 0 ? (
+          ) : filteredDayBookings.length === 0 ? (
             <div
               className="studio-empty-day"
               style={{
@@ -386,7 +470,7 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
               }}
             >
               <p style={{ fontWeight: 650, fontSize: '0.98rem', color: 'var(--ink)' }}>
-                No bookings on this date
+                No bookings on this date{studioFilter !== 'ALL' ? ` for ${getStudioLabel(studioFilter)}` : ''}
               </p>
               <p
                 style={{
@@ -397,12 +481,8 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                 }}
               >
                 {activeDay < today
-                  ? `There were no studio recording sessions or bookings recorded on ${formatBookingDate(
-                      activeDay,
-                    )}.`
-                  : `No studio recording sessions are currently booked for ${formatBookingDate(
-                      activeDay,
-                    )}.`}
+                  ? `There were no studio recording sessions recorded on ${formatBookingDate(activeDay)}.`
+                  : `No studio recording sessions are currently booked for ${formatBookingDate(activeDay)}.`}
               </p>
             </div>
           ) : (
@@ -411,16 +491,18 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                 <thead>
                   <tr>
                     <th>Time Slot</th>
+                    <th>Studio</th>
                     <th>Reference</th>
                     <th>Show / Episode Title</th>
                     <th>RJ / Host</th>
                     <th>Editor</th>
                     <th>Status</th>
                     <th>Notes</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {activeBookings.data!.map((b) => {
+                  {filteredDayBookings.map((b) => {
                     const showName = getDisplayShowName(
                       b.program?.name,
                       b.notes,
@@ -451,6 +533,11 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                         >
                           {formatSlotTime(b.start_time.slice(0, 5))} &ndash;{' '}
                           {formatSlotTime(b.end_time.slice(0, 5))}
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          <span className="studio-pill" title={getStudioLabel(b.studio_name)}>
+                            {getStudioShortLabel(b.studio_name)}
+                          </span>
                         </td>
                         <td style={{ whiteSpace: 'nowrap' }}>
                           <span
@@ -546,6 +633,15 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                             <span style={{ color: 'var(--ink-faint)' }}>&mdash;</span>
                           )}
                         </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          <button
+                            type="button"
+                            className="btn btn-outline small"
+                            onClick={() => setManagingBooking(b)}
+                          >
+                            Manage
+                          </button>
+                        </td>
                       </tr>
                     );
                   })}
@@ -558,10 +654,10 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
 
       {prompt && (
         <div className="studio-prompt" role="status">
-          {prompt.state === 'BLOCKED' ? (
+          {prompt.studio.state === 'BLOCKED' ? (
             <>
               <p className="studio-prompt-title">
-                Studio closed &middot; {formatBookingDate(prompt.date)}
+                Studio closed &middot; {formatBookingDate(prompt.slot.date)}
               </p>
               <p>
                 Studio bookings are unavailable on this date due to a holiday or scheduled closure.
@@ -573,10 +669,11 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
           ) : !signedIn ? (
             <>
               <p className="studio-prompt-title">
-                {formatBookingDate(prompt.date)} &middot; {prompt.start}
+                {formatBookingDate(prompt.slot.date)} &middot; {formatSlotTime(prompt.slot.start)} &middot;{' '}
+                {prompt.studio.fullLabel}
               </p>
               <p>
-                Studio slots are booked by the station team. Sign in to reserve this time, or
+                Studio slots are booked by the station team. Sign in to reserve this studio, or
                 request access if you are new.
               </p>
               <div className="row">
@@ -587,9 +684,11 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                 </button>
               </div>
             </>
-          ) : prompt.state === 'MINE' ? (
+          ) : prompt.studio.state === 'MINE' ? (
             <>
-              <p className="studio-prompt-title">This slot is already yours</p>
+              <p className="studio-prompt-title">
+                This slot is already yours ({prompt.studio.fullLabel})
+              </p>
               <p>
                 <Link to="/bookings">See it under My bookings</Link> to review or cancel it.
               </p>
@@ -611,21 +710,36 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
 
       {selected && profile && (
         <BookingDialog
-          slot={{ date: selected.date, start: selected.start, end: selected.end }}
+          slot={{
+            date: selected.date,
+            start: selected.start,
+            end: selected.end,
+            studioName: selected.studioName,
+          }}
           profile={profile}
           isAdmin={isAdmin}
-          existingBooking={
-            isAdmin && selected
-              ? (activeBookings.data?.find(
-                  (b) =>
-                    b.booking_date === selected.date &&
-                    b.start_time.slice(0, 5) === selected.start.slice(0, 5) &&
-                    b.status !== 'CANCELLED',
-                ) ?? selected.booking ?? null)
-              : null
-          }
+          existingBooking={selected.existingBooking ?? null}
           onClose={() => setSelected(null)}
           onBooked={refresh}
+        />
+      )}
+
+      {managingBooking && isAdmin && (
+        <BookingManageDialog
+          booking={managingBooking}
+          onClose={() => setManagingBooking(null)}
+          onChanged={refresh}
+          onCreateOverride={() => {
+            const b = managingBooking;
+            setManagingBooking(null);
+            setSelected({
+              date: b.booking_date,
+              start: b.start_time.slice(0, 5),
+              end: b.end_time.slice(0, 5),
+              studioName: normalizeStudioId(b.studio_name),
+              existingBooking: b,
+            });
+          }}
         />
       )}
 

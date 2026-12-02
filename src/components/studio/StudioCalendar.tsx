@@ -1,16 +1,34 @@
 import { useMemo } from 'react';
-import type { CalendarDay, CalendarSlot, SlotState } from '@/services/bookingService';
-import { formatBookingDate, formatDayNumber, formatSlotTime, isoDate } from '@/utils/studio';
+import type { BookingWithPeople, CalendarDay, CalendarSlot, SlotState } from '@/services/bookingService';
+import {
+  formatBookingDate,
+  formatDayNumber,
+  formatSlotTime,
+  hasStudioConflict,
+  isoDate,
+  type StudioFilter,
+  type StudioSlotEntry,
+} from '@/utils/studio';
 
 /**
  * The weekly studio grid.
  *
- * Monday to Sunday.
- * The weekday rule was previously enforced by `bookings_weekday_only` in the
- * database.
+ * Monday to Sunday, divided per time slot into three independent studio rows
+ * (Studio 1 – Main On-Air Studio, Studio 2 – Production Studio, Studio 3 – Podcast Suite),
+ * or focused on a single studio when filtered.
  */
 
 const STATE_LABEL: Record<SlotState, string> = {
+  AVAILABLE: 'Available',
+  NOTICE: 'Inside 24h',
+  BOOKED: 'Booked',
+  MINE: 'Yours',
+  LUNCH: 'Lunch break',
+  PAST: 'Past',
+  BLOCKED: 'Blocked',
+};
+
+const STATE_LONG_LABEL: Record<SlotState, string> = {
   AVAILABLE: 'Available',
   NOTICE: 'Inside 24 hours',
   BOOKED: 'Booked',
@@ -20,7 +38,26 @@ const STATE_LABEL: Record<SlotState, string> = {
   BLOCKED: 'Blocked',
 };
 
-/** Which states a click should do something with. */
+function slotGlyph(state: SlotState): string {
+  switch (state) {
+    case 'MINE':
+      return '●';
+    case 'BOOKED':
+      return '×';
+    case 'PAST':
+      return '–';
+    case 'NOTICE':
+      return '!';
+    case 'BLOCKED':
+      return '⊘';
+    case 'LUNCH':
+      return '☕';
+    default:
+      return '+';
+  }
+}
+
+/** Which states a click should do something with for regular users. */
 function isSelectable(state: SlotState): boolean {
   return state === 'AVAILABLE' || state === 'NOTICE' || state === 'MINE';
 }
@@ -33,14 +70,18 @@ export function StudioCalendar({
   onPickDate,
   isAdmin = false,
   today = isoDate(new Date()),
+  studioFilter = 'ALL',
+  adminBookings = [],
 }: {
   week: CalendarDay[];
-  selected: { date: string; start: string } | null;
-  onSelect: (slot: CalendarSlot) => void;
+  selected: { date: string; start: string; studioName?: string } | null;
+  onSelect: (slot: CalendarSlot, studio: StudioSlotEntry) => void;
   activeDate?: string;
   onPickDate?: (date: string) => void;
   isAdmin?: boolean;
   today?: string;
+  studioFilter?: StudioFilter;
+  adminBookings?: BookingWithPeople[];
 }) {
   // Every day shares the same row template, so the times column is taken once.
   const rows = useMemo(() => week[0]?.slots ?? [], [week]);
@@ -50,7 +91,7 @@ export function StudioCalendar({
       <div className="cal-scroll">
         <table className="cal-table">
           <caption className="sr-only">
-            Studio availability by day and 30-minute slot.
+            Multi-studio availability by day and 30-minute slot across Studios 1, 2, and 3.
           </caption>
           <thead>
             <tr>
@@ -116,71 +157,121 @@ export function StudioCalendar({
 
                 {week.map((day) => {
                   const slot = day.slots[rowIndex];
-                  const isSelected =
-                    selected?.date === slot.date && selected?.start === slot.start;
 
                   if (slot.isLunch && !isAdmin) {
-                    // One labelled band per row rather than five identical cells for non-admins.
                     return day === week[0] ? (
                       <td
                         key={slot.date}
                         className="cal-lunch"
                         colSpan={week.length}
-                        aria-label="Lunch break, studio closed"
+                        aria-label="Lunch break, all studios closed"
                       >
-                        <span>Lunch break</span>
+                        <span>Lunch break (All Studios)</span>
                       </td>
                     ) : null;
                   }
 
-                  const slotSelectable =
-                    isAdmin ||
-                    isSelectable(slot.state);
+                  const visibleStudios =
+                    studioFilter === 'ALL'
+                      ? slot.studios
+                      : slot.studios.filter((s) => s.studioId === studioFilter);
 
-                  const isAdminOverrideSlot =
-                    isAdmin &&
-                    slot.state !== 'AVAILABLE' &&
-                    slot.state !== 'MINE';
+                  // Single-studio filtered view renders one full-height slot button cleanly
+                  if (studioFilter !== 'ALL' && visibleStudios.length === 1) {
+                    const entry = visibleStudios[0];
+                    const isSelected =
+                      selected?.date === slot.date &&
+                      selected?.start === slot.start &&
+                      (!selected.studioName || selected.studioName === entry.studioId);
+                    const slotSelectable = isAdmin || isSelectable(entry.state);
+                    const isAdminOverrideSlot =
+                      isAdmin && entry.state !== 'AVAILABLE' && entry.state !== 'MINE';
+                    const matchedAdminBooking = isAdmin
+                      ? hasStudioConflict(adminBookings, slot.date, slot.start, slot.end, entry.studioId)
+                      : null;
 
+                    return (
+                      <td key={slot.date} className="cal-cell">
+                        <button
+                          type="button"
+                          className={`slot slot-${entry.state.toLowerCase()} ${
+                            isSelected ? 'is-selected' : ''
+                          } ${isAdminOverrideSlot ? 'is-admin-selectable' : ''}`}
+                          disabled={!slotSelectable}
+                          aria-pressed={isSelected}
+                          title={
+                            matchedAdminBooking
+                              ? `${entry.fullLabel} — ${matchedAdminBooking.rj?.full_name ?? 'Booked'} (${matchedAdminBooking.reference})`
+                              : `${entry.fullLabel} — ${STATE_LONG_LABEL[entry.state]}`
+                          }
+                          aria-label={`${formatBookingDate(slot.date)}, ${formatSlotTime(
+                            slot.start,
+                          )} to ${formatSlotTime(slot.end)}, ${entry.fullLabel} — ${
+                            STATE_LONG_LABEL[entry.state]
+                          }${isAdminOverrideSlot ? ' (Click to manage or override)' : ''}`}
+                          onClick={() => onSelect(slot, entry)}
+                        >
+                          <span aria-hidden="true" className="slot-mark">
+                            {slotGlyph(entry.state)}
+                          </span>
+                          <span className="slot-text">{STATE_LONG_LABEL[entry.state]}</span>
+                        </button>
+                      </td>
+                    );
+                  }
+
+                  // All-studios view divides each time cell into 3 compact horizontal sections
                   return (
-                    <td key={slot.date} className="cal-cell">
-                      <button
-                        type="button"
-                        className={`slot slot-${slot.state.toLowerCase()} ${
-                          isSelected ? 'is-selected' : ''
-                        } ${
-                          isAdminOverrideSlot
-                            ? 'is-admin-selectable'
-                            : ''
-                        }`}
-                        disabled={!slotSelectable}
-                        aria-pressed={isSelected}
-                        aria-label={`${formatBookingDate(slot.date)}, ${formatSlotTime(
-                          slot.start,
-                        )} to ${formatSlotTime(slot.end)} — ${STATE_LABEL[slot.state]}${
-                          isAdminOverrideSlot ? ' (Admin override available)' : ''
-                        }`}
-                        onClick={() => onSelect(slot)}
-                      >
-                        {/* Never colour alone: each state carries a glyph and a
-                            label for screen readers and colour-blind users. */}
-                        <span aria-hidden="true" className="slot-mark">
-                          {slot.state === 'MINE'
-                            ? '●'
-                            : slot.state === 'BOOKED'
-                              ? '×'
-                              : slot.state === 'PAST'
-                                ? '–'
-                                : slot.state === 'NOTICE'
-                                  ? '!'
-                                  : slot.state === 'BLOCKED'
-                                    ? '⊘'
-                                    : slot.state === 'LUNCH'
-                                      ? '☕'
-                                      : '+'}
-                        </span>
-                        <span className="slot-text">{STATE_LABEL[slot.state]}</span>
-                      </button>
+                    <td key={slot.date} className="cal-cell cal-cell-multi">
+                      <div className="studio-slot-stack" role="group" aria-label={`${formatBookingDate(slot.date)} ${formatSlotTime(slot.start)} studios`}>
+                        {visibleStudios.map((entry) => {
+                          const isSelected =
+                            selected?.date === slot.date &&
+                            selected?.start === slot.start &&
+                            selected?.studioName === entry.studioId;
+                          const slotSelectable = isAdmin || isSelectable(entry.state);
+                          const isAdminOverrideSlot =
+                            isAdmin && entry.state !== 'AVAILABLE' && entry.state !== 'MINE';
+                          const matchedAdminBooking = isAdmin
+                            ? hasStudioConflict(adminBookings, slot.date, slot.start, slot.end, entry.studioId)
+                            : null;
+
+                          const statusText = matchedAdminBooking && entry.state === 'BOOKED'
+                            ? matchedAdminBooking.rj?.full_name?.split(' ')[0] || STATE_LABEL[entry.state]
+                            : STATE_LABEL[entry.state];
+
+                          return (
+                            <button
+                              key={entry.studioId}
+                              type="button"
+                              className={`studio-subslot slot-${entry.state.toLowerCase()} ${
+                                isSelected ? 'is-selected' : ''
+                              } ${isAdminOverrideSlot ? 'is-admin-selectable' : ''}`}
+                              disabled={!slotSelectable}
+                              aria-pressed={isSelected}
+                              title={
+                                matchedAdminBooking
+                                  ? `${entry.fullLabel} — Booked by ${matchedAdminBooking.rj?.full_name ?? 'Member'} (${matchedAdminBooking.reference}). Click to view/edit/cancel.`
+                                  : `${entry.fullLabel} — ${STATE_LONG_LABEL[entry.state]}`
+                              }
+                              aria-label={`${formatBookingDate(slot.date)}, ${formatSlotTime(
+                                slot.start,
+                              )} to ${formatSlotTime(slot.end)}, ${entry.fullLabel} — ${
+                                STATE_LONG_LABEL[entry.state]
+                              }`}
+                              onClick={() => onSelect(slot, entry)}
+                            >
+                              <span className="studio-subslot-name">{entry.studioId}</span>
+                              <span className="studio-subslot-status">
+                                <span aria-hidden="true" className="slot-mark">
+                                  {slotGlyph(entry.state)}
+                                </span>
+                                <span className="studio-subslot-text">{statusText}</span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </td>
                   );
                 })}
@@ -191,17 +282,14 @@ export function StudioCalendar({
       </div>
 
       <p className="cal-closed-note">
-        9:00 AM&ndash;8:00 PM &middot; 30-minute slots
+        9:00 AM&ndash;8:00 PM &middot; 30-minute slots &middot; 3 independent studios (S1 Main On-Air, S2 Production, S3 Podcast Suite)
       </p>
     </div>
   );
 }
 
 /**
- * Mobile: pick a day, then read that day down the page.
- *
- * A five-column grid at 390px is unusable, so the interaction changes shape
- * rather than shrinking.
+ * Mobile: pick a day, then inspect each time slot divided by studio cleanly down the page.
  */
 export function StudioDayList({
   week,
@@ -211,14 +299,18 @@ export function StudioDayList({
   onSelect,
   isAdmin = false,
   today = isoDate(new Date()),
+  studioFilter = 'ALL',
+  adminBookings = [],
 }: {
   week: CalendarDay[];
   activeDate: string;
   onPickDate: (date: string) => void;
-  selected: { date: string; start: string } | null;
-  onSelect: (slot: CalendarSlot) => void;
+  selected: { date: string; start: string; studioName?: string } | null;
+  onSelect: (slot: CalendarSlot, studio: StudioSlotEntry) => void;
   isAdmin?: boolean;
   today?: string;
+  studioFilter?: StudioFilter;
+  adminBookings?: BookingWithPeople[];
 }) {
   const day = week.find((d) => d.date === activeDate) ?? week[0];
 
@@ -280,32 +372,83 @@ export function StudioDayList({
         {(day?.slots ?? [])
           .filter((s) => isAdmin || !s.isLunch)
           .map((slot) => {
-            const isSelected =
-              selected?.date === slot.date && selected?.start === slot.start;
-            const slotSelectable =
-              isAdmin || isSelectable(slot.state);
-            const isAdminOverrideSlot =
-              isAdmin && slot.state !== 'AVAILABLE' && slot.state !== 'MINE';
+            const visibleStudios =
+              studioFilter === 'ALL'
+                ? slot.studios
+                : slot.studios.filter((s) => s.studioId === studioFilter);
+
+            if (studioFilter !== 'ALL' && visibleStudios.length === 1) {
+              const entry = visibleStudios[0];
+              const isSelected =
+                selected?.date === slot.date &&
+                selected?.start === slot.start &&
+                (!selected.studioName || selected.studioName === entry.studioId);
+              const slotSelectable = isAdmin || isSelectable(entry.state);
+              const isAdminOverrideSlot =
+                isAdmin && entry.state !== 'AVAILABLE' && entry.state !== 'MINE';
+
+              return (
+                <li key={slot.start}>
+                  <button
+                    type="button"
+                    className={`dayslot slot-${entry.state.toLowerCase()} ${
+                      isSelected ? 'is-selected' : ''
+                    } ${isAdminOverrideSlot ? 'is-admin-selectable' : ''}`}
+                    disabled={!slotSelectable}
+                    onClick={() => onSelect(slot, entry)}
+                  >
+                    <span className="dayslot-time">
+                      {formatSlotTime(slot.start)} &ndash; {formatSlotTime(slot.end)}
+                    </span>
+                    <span className="dayslot-state">
+                      {entry.studioId} &middot; {STATE_LONG_LABEL[entry.state]}
+                    </span>
+                  </button>
+                </li>
+              );
+            }
 
             return (
-              <li key={slot.start}>
-                <button
-                  type="button"
-                  className={`dayslot slot-${slot.state.toLowerCase()} ${
-                    isSelected ? 'is-selected' : ''
-                  } ${
-                    isAdminOverrideSlot
-                      ? 'is-admin-selectable'
-                      : ''
-                  }`}
-                  disabled={!slotSelectable}
-                  onClick={() => onSelect(slot)}
-                >
-                  <span className="dayslot-time">
-                    {formatSlotTime(slot.start)} &ndash; {formatSlotTime(slot.end)}
-                  </span>
-                  <span className="dayslot-state">{STATE_LABEL[slot.state]}</span>
-                </button>
+              <li key={slot.start} className="daylist-group">
+                <div className="daylist-group-time">
+                  {formatSlotTime(slot.start)} &ndash; {formatSlotTime(slot.end)}
+                </div>
+                <div className="daylist-group-studios">
+                  {visibleStudios.map((entry) => {
+                    const isSelected =
+                      selected?.date === slot.date &&
+                      selected?.start === slot.start &&
+                      selected?.studioName === entry.studioId;
+                    const slotSelectable = isAdmin || isSelectable(entry.state);
+                    const isAdminOverrideSlot =
+                      isAdmin && entry.state !== 'AVAILABLE' && entry.state !== 'MINE';
+                    const matchedAdminBooking = isAdmin
+                      ? hasStudioConflict(adminBookings, slot.date, slot.start, slot.end, entry.studioId)
+                      : null;
+
+                    return (
+                      <button
+                        key={entry.studioId}
+                        type="button"
+                        className={`dayslot-studio slot-${entry.state.toLowerCase()} ${
+                          isSelected ? 'is-selected' : ''
+                        } ${isAdminOverrideSlot ? 'is-admin-selectable' : ''}`}
+                        disabled={!slotSelectable}
+                        onClick={() => onSelect(slot, entry)}
+                      >
+                        <span className="dayslot-studio-name">{entry.fullLabel}</span>
+                        <span className="dayslot-studio-state">
+                          <span aria-hidden="true" className="slot-mark">
+                            {slotGlyph(entry.state)}
+                          </span>{' '}
+                          {matchedAdminBooking && entry.state === 'BOOKED'
+                            ? `${matchedAdminBooking.rj?.full_name ?? 'Booked'} (${matchedAdminBooking.reference})`
+                            : STATE_LONG_LABEL[entry.state]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </li>
             );
           })}

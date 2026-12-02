@@ -87,6 +87,7 @@ export type StudioBookingRequestRow = {
   self_edit: boolean;
   editor_id: string | null;
   notes: string | null;
+  studio_name?: string | null;
   status: BookingRequestStatus;
   rejection_reason: string | null;
   reviewed_by: string | null;
@@ -221,6 +222,14 @@ export type PublicStudioSlotRow = {
   booking_date: string;
   start_time: string;
   end_time: string;
+}
+
+/** Per-studio occupancy view added for multi-studio independent booking availability. */
+export type PublicStudioOccupancyRow = {
+  booking_date: string;
+  start_time: string;
+  end_time: string;
+  studio_name: string;
 }
 
 export type ProfileRow = {
@@ -1087,6 +1096,7 @@ export type Database = {
       v_public_recent_episodes: { Row: PublicEpisodeRow; Relationships: [] };
       v_public_fixed_point_chart: { Row: PublicChartRow; Relationships: [] };
       v_public_studio_calendar: { Row: PublicStudioSlotRow; Relationships: [] };
+      v_public_studio_occupancy: { Row: PublicStudioOccupancyRow; Relationships: [] };
       v_public_approved_episodes: { Row: PublicApprovedEpisodeRow; Relationships: [] };
       v_my_feedback: { Row: FeedbackSubmissionRow; Relationships: [] };
     };
@@ -1121,6 +1131,26 @@ export type Database = {
       start_broadcast: { Args: { p_schedule_id: string }; Returns: BroadcastStateRow };
       end_broadcast: { Args: Record<PropertyKey, never>; Returns: BroadcastStateRow };
       sync_broadcast_state: { Args: Record<PropertyKey, never>; Returns: BroadcastStateRow };
+      create_studio_booking: {
+        Args: {
+          p_rj_id: string;
+          p_booking_date: string;
+          p_start_time: string;
+          p_end_time: string;
+          p_program_id: string;
+          p_language: ShowLanguage;
+          p_script_status?: ScriptApproval;
+          p_script_approver?: string | null;
+          p_self_edit?: boolean;
+          p_editor_id?: string | null;
+          p_notes?: string | null;
+          p_origin?: BookingOrigin;
+          p_override_reason?: string | null;
+          p_studio_name?: string;
+          p_allow_conflict_override?: boolean;
+        };
+        Returns: StudioBookingRow;
+      };
       delete_user: {
         Args: { p_user_id: string };
         Returns: { id: string; email: string; full_name: string };

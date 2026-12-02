@@ -13,9 +13,14 @@ import type { LineupBooking } from '@/utils/lineup';
 import {
   bookableSlots,
   deriveWeek,
+  getStudioLabel,
+  normalizeStudioId,
+  timeRangesOverlap,
   weekdaysFrom,
   type CalendarDay,
   type GridSlot,
+  type OccupancyEntry,
+  type StudioFilter,
 } from '@/utils/studio';
 import { stationDay } from '@/utils/datetime';
 import { activityEventService } from './activityEventService';
@@ -79,30 +84,54 @@ export interface BookingInput {
   studio_name?: string | null;
   /** Explicit administrator override flag */
   is_override?: boolean;
+  /** Explicitly confirm overwriting/stacking over an existing conflict in the same studio */
+  allow_conflict_override?: boolean;
 }
 
 export const bookingService = {
   /**
    * The week's occupancy.
    *
-   * Occupancy comes from the anonymous-safe view, which carries only date and
-   * time -- so this works signed out, and a signed-in RJ still learns nothing
-   * about other people's shows. Their own bookings are fetched separately and
-   * merged, which is the only way identity enters the calendar.
+   * Per-studio occupancy comes from the anonymous-safe view `v_public_studio_occupancy`
+   * (with automatic fallback to `v_public_studio_calendar`), carrying only date, time,
+   * and studio identifier -- zero identity or show details.
    */
-  async getWeek(monday: string, viewerId: string | null): Promise<CalendarDay[]> {
+  async getWeek(
+    monday: string,
+    viewerId: string | null,
+    studioFilter: StudioFilter = 'ALL',
+  ): Promise<CalendarDay[]> {
     const days = weekdaysFrom(monday);
     const from = days[0];
     const to = days[days.length - 1];
 
-    const [occupied, mineResult, holidays] = await Promise.all([
-      unwrap(
+    const fetchOccupancy = async (): Promise<OccupancyEntry[]> => {
+      const res = await supabase
+        .from('v_public_studio_occupancy')
+        .select('booking_date, start_time, end_time, studio_name')
+        .gte('booking_date', from)
+        .lte('booking_date', to);
+
+      if (!res.error) {
+        return (res.data ?? []) as OccupancyEntry[];
+      }
+
+      // Fallback for older databases prior to migration 20261202000001
+      const fallback = await unwrap(
         supabase
           .from('v_public_studio_calendar')
           .select('booking_date, start_time, end_time')
           .gte('booking_date', from)
           .lte('booking_date', to),
-      ),
+      );
+      return fallback.map((row) => ({
+        ...row,
+        studio_name: 'Studio 1',
+      }));
+    };
+
+    const [occupied, mineResult, holidays] = await Promise.all([
+      fetchOccupancy(),
       viewerId
         ? unwrap(
             supabase
@@ -135,7 +164,7 @@ export const bookingService = {
       }
     }
 
-    return deriveWeek(days, occupied, mineResult, viewerId, blockedDates, blockedSlots);
+    return deriveWeek(days, occupied, mineResult, viewerId, blockedDates, blockedSlots, studioFilter);
   },
 
   /** Bookable rows only, for the mobile day view. */
@@ -190,6 +219,21 @@ export const bookingService = {
     }
 
     return unwrap(query.returns<BookingWithPeople[]>());
+  },
+
+  /** All active bookings across a date range (for admin calendar multi-studio details). */
+  async getBookingsForRange(from: string, to: string): Promise<BookingWithPeople[]> {
+    return unwrap(
+      supabase
+        .from('studio_bookings')
+        .select(BOOKING_SELECT)
+        .gte('booking_date', from)
+        .lte('booking_date', to)
+        .neq('status', 'CANCELLED')
+        .order('booking_date', { ascending: true })
+        .order('start_time', { ascending: true })
+        .returns<BookingWithPeople[]>(),
+    );
   },
 
   /** Every active upcoming booking, for the admin view or scoped to RJ. Excludes CANCELLED. */
@@ -265,10 +309,21 @@ export const bookingService = {
   },
 
   /**
-   * Check if an active booking already exists for a specific slot.
+   * Check if an active booking already exists for a specific date, time window, and studio.
    */
-  async getActiveBookingForSlot(date: string, startTime: string): Promise<BookingWithPeople | null> {
-    const formattedStart = startTime.slice(0, 5);
+  async getActiveBookingForSlot(
+    date: string,
+    startTime: string,
+    studioName = 'Studio 1',
+    endTime?: string,
+  ): Promise<BookingWithPeople | null> {
+    const targetStudio = normalizeStudioId(studioName);
+    const [h, m] = startTime.split(':').map(Number);
+    const endMins = (h || 0) * 60 + (m || 0) + 30;
+    const computedEnd =
+      endTime ??
+      `${String(Math.floor(endMins / 60)).padStart(2, '0')}:${String(endMins % 60).padStart(2, '0')}`;
+
     const bookings = await unwrap(
       supabase
         .from('studio_bookings')
@@ -277,20 +332,26 @@ export const bookingService = {
         .neq('status', 'CANCELLED')
         .returns<BookingWithPeople[]>(),
     );
-    return bookings.find((b) => b.start_time.startsWith(formattedStart)) ?? null;
+    return (
+      bookings.find(
+        (b) =>
+          normalizeStudioId(b.studio_name) === targetStudio &&
+          timeRangesOverlap(startTime, computedEnd, b.start_time, b.end_time),
+      ) ?? null
+    );
   },
 
   /**
    * Create a booking.
    *
    * Everything that matters is decided by the database: the grid constraints,
-   * the 24-hour window trigger, the editor checks, the unique index that stops
-   * double booking, and the trigger that allocates the VCR reference. This
-   * function's only job is to send the row and translate a refusal into a
-   * sentence -- it never pre-approves a booking.
+   * the 24-hour window trigger, the editor checks, the per-studio unique index
+   * and advisory-locked overlap trigger that stops double booking, and the
+   * trigger that allocates the VCR reference.
    */
   async createBooking(input: BookingInput, rjId: string, createdBy: string): Promise<StudioBookingRow> {
     const isOverride = Boolean(input.is_override || input.override_reason);
+    const canonicalStudio = normalizeStudioId(input.studio_name);
 
     if (!isOverride) {
       const holidays = await holidayService.getHolidaysForRange(input.booking_date, input.booking_date).catch(() => []);
@@ -308,13 +369,27 @@ export const bookingService = {
     }
 
     const startTime = input.start_time.length === 5 ? `${input.start_time}:00` : input.start_time;
-    // The 30-minute duration is a CHECK constraint; computing it here keeps the
-    // insert honest rather than letting the caller pick an end time.
     const [h, m] = input.start_time.split(':').map(Number);
     const endMinutes = h * 60 + m + 30;
     const endTime = `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(
       endMinutes % 60,
     ).padStart(2, '0')}:00`;
+
+    // Frontend conflict check for the chosen studio + date + time overlap
+    if (!input.allow_conflict_override) {
+      const conflict = await this.getActiveBookingForSlot(
+        input.booking_date,
+        input.start_time,
+        canonicalStudio,
+        endTime.slice(0, 5),
+      ).catch(() => null);
+      if (conflict) {
+        throw new AppError(
+          'CONFLICT',
+          `${getStudioLabel(canonicalStudio)} is already booked for this time slot (${conflict.reference}). Please select another studio or time.`,
+        );
+      }
+    }
 
     let safeNotes = input.notes?.trim() || null;
     if (safeNotes && safeNotes.length > 1000) {
@@ -327,44 +402,75 @@ export const bookingService = {
       ? (input.override_reason?.trim() || 'Administrator booking override')
       : null;
 
-    const payload: Record<string, unknown> = {
-      rj_id: effectiveRjId,
-      booking_date: input.booking_date,
-      start_time: startTime,
-      end_time: endTime,
-      program_id: input.program_id,
-      language: input.language,
-      script_status: input.script_status,
-      script_approver: input.script_approver?.trim() || null,
-      self_edit: input.self_edit,
-      editor_id: input.self_edit ? null : (input.editor_id || null),
-      notes: safeNotes,
-      origin: effectiveOrigin,
-      override_reason: effectiveOverrideReason,
-      created_by: createdBy,
-    };
-    if (input.studio_name) {
-      payload.studio_name = input.studio_name;
+    let data: StudioBookingRow | null = null;
+    let error: { code?: string; message?: string } | null = null;
+
+    // Prefer atomic RPC create_studio_booking (prevents concurrent admin/RJ race conditions)
+    const rpcRes = await (supabase as any).rpc('create_studio_booking', {
+      p_rj_id: effectiveRjId,
+      p_booking_date: input.booking_date,
+      p_start_time: startTime,
+      p_end_time: endTime,
+      p_program_id: input.program_id,
+      p_language: input.language,
+      p_script_status: input.script_status,
+      p_script_approver: input.script_approver?.trim() || null,
+      p_self_edit: input.self_edit,
+      p_editor_id: input.self_edit ? null : (input.editor_id || null),
+      p_notes: safeNotes,
+      p_origin: effectiveOrigin,
+      p_override_reason: effectiveOverrideReason,
+      p_studio_name: input.studio_name?.trim() || canonicalStudio,
+      p_allow_conflict_override: Boolean(input.allow_conflict_override),
+    });
+
+    const isMissingRpc =
+      rpcRes.error &&
+      (rpcRes.error.code === '42883' ||
+        rpcRes.error.code === 'PGRST202' ||
+        /could not find the function|does not exist/i.test(rpcRes.error.message || ''));
+
+    if (!isMissingRpc) {
+      data = rpcRes.data as StudioBookingRow | null;
+      error = rpcRes.error;
     } else {
-      payload.studio_name = 'Studio 1';
-    }
+      const payload: Record<string, unknown> = {
+        rj_id: effectiveRjId,
+        booking_date: input.booking_date,
+        start_time: startTime,
+        end_time: endTime,
+        program_id: input.program_id,
+        language: input.language,
+        script_status: input.script_status,
+        script_approver: input.script_approver?.trim() || null,
+        self_edit: input.self_edit,
+        editor_id: input.self_edit ? null : (input.editor_id || null),
+        notes: safeNotes,
+        origin: effectiveOrigin,
+        override_reason: effectiveOverrideReason,
+        studio_name: input.studio_name?.trim() || canonicalStudio,
+        created_by: createdBy,
+      };
 
-    let { data, error } = await supabase
-      .from('studio_bookings')
-      .insert(payload as any)
-      .select('*')
-      .single();
-
-    // If studio_name column is not present on an older database schema, retry without it
-    if (error && (error.code === '42703' || /studio_name/i.test(error.message)) && 'studio_name' in payload) {
-      delete payload.studio_name;
-      const retry = await supabase
+      const ins = await supabase
         .from('studio_bookings')
         .insert(payload as any)
         .select('*')
         .single();
-      data = retry.data;
-      error = retry.error;
+      data = ins.data as StudioBookingRow | null;
+      error = ins.error;
+
+      // If studio_name column is not present on an older database schema, retry without it
+      if (error && (error.code === '42703' || /studio_name/i.test(error.message ?? '')) && 'studio_name' in payload) {
+        delete payload.studio_name;
+        const retry = await supabase
+          .from('studio_bookings')
+          .insert(payload as any)
+          .select('*')
+          .single();
+        data = retry.data as StudioBookingRow | null;
+        error = retry.error;
+      }
     }
 
     if (error) {
@@ -378,7 +484,7 @@ export const bookingService = {
     try {
       activityEventService.recordActivity('STUDIO_BOOKED', rjId || createdBy, {
         reference: booking.reference,
-        details: booking.booking_date,
+        details: `${getStudioLabel(booking.studio_name)} • ${booking.booking_date}`,
       });
     } catch {
       // Non-blocking activity recording
@@ -495,49 +601,83 @@ export const bookingService = {
   },
 
   /** 
-   * Update an existing booking's non-critical details.
+   * Update an existing booking's editable details (notes, editor, studio, script status, etc.).
    */
-  async updateBooking(id: string, updates: Partial<BookingInput>): Promise<void> {
-    const { error } = await supabase
+  async updateBooking(
+    id: string,
+    updates: Partial<BookingInput> & { status?: StudioBookingRow['status'] },
+  ): Promise<StudioBookingRow> {
+    const patch: Record<string, unknown> = {};
+    if (updates.notes !== undefined) patch.notes = updates.notes?.trim() || null;
+    if (updates.self_edit !== undefined) patch.self_edit = updates.self_edit;
+    if (updates.editor_id !== undefined) patch.editor_id = updates.self_edit ? null : (updates.editor_id || null);
+    if (updates.language !== undefined) patch.language = updates.language;
+    if (updates.script_status !== undefined) patch.script_status = updates.script_status;
+    if (updates.script_approver !== undefined) patch.script_approver = updates.script_approver?.trim() || null;
+    if (updates.studio_name !== undefined) patch.studio_name = normalizeStudioId(updates.studio_name);
+    if (updates.status !== undefined) patch.status = updates.status;
+
+    const { data, error } = await supabase
       .from('studio_bookings')
-      .update({
-        notes: updates.notes,
-        editor_id: updates.editor_id,
-        self_edit: updates.self_edit,
-      })
-      .eq('id', id);
+      .update(patch as any)
+      .eq('id', id)
+      .select('*');
 
     if (error) throw translateBookingError(error);
+    if (!data || data.length === 0) {
+      throw new AppError('PERMISSION', 'You do not have permission to update this booking.');
+    }
+    return data[0];
   },
 
   async createRequest(input: BookingInput, userId: string): Promise<StudioBookingRequestRow> {
-    const startTime = `${input.start_time}:00`;
+    const startTime = `${input.start_time.slice(0, 5)}:00`;
     const [h, m] = input.start_time.split(':').map(Number);
     const endMinutes = h * 60 + m + 30;
     const endTime = `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}:00`;
+    const canonicalStudio = normalizeStudioId(input.studio_name);
 
-    const { data, error } = await supabase
+    const payload: Record<string, unknown> = {
+      user_id: userId,
+      booking_date: input.booking_date,
+      start_time: startTime,
+      end_time: endTime,
+      program_id: input.program_id,
+      language: input.language,
+      script_status: input.script_status,
+      script_approver: input.script_approver?.trim() || null,
+      self_edit: input.self_edit,
+      editor_id: input.self_edit ? null : (input.editor_id || null),
+      notes: input.notes?.trim() || null,
+      studio_name: canonicalStudio,
+      status: 'PENDING',
+    };
+
+    let { data, error } = await supabase
       .from('studio_booking_requests')
-      .insert({
-        user_id: userId,
-        booking_date: input.booking_date,
-        start_time: startTime,
-        end_time: endTime,
-        program_id: input.program_id,
-        language: input.language,
-        script_status: input.script_status,
-        script_approver: input.script_approver?.trim() || null,
-        self_edit: input.self_edit,
-        editor_id: input.self_edit ? null : (input.editor_id || null),
-        notes: input.notes?.trim() || null,
-        status: 'PENDING'
-      })
+      .insert(payload as any)
       .select()
       .single();
 
+    if (error && (error.code === '42703' || /studio_name/i.test(error.message ?? '')) && 'studio_name' in payload) {
+      delete payload.studio_name;
+      const retry = await supabase
+        .from('studio_booking_requests')
+        .insert(payload as any)
+        .select()
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
+
     if (error) {
-      if (error.code === '23505') throw new AppError('CONFLICT', 'You already have a pending request for this slot.');
+      if (error.code === '23505') {
+        throw new AppError('CONFLICT', `You already have a pending request for ${getStudioLabel(canonicalStudio)} at this slot.`);
+      }
       throw translateBookingError(error);
+    }
+    if (!data) {
+      throw new AppError('UNKNOWN', 'Booking request could not be created.');
     }
 
     try {

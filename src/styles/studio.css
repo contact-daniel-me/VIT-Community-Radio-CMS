@@ -90,11 +90,256 @@
 .cal-scroll {
   overflow-x: auto;
 }
+/* ---------- Studio Filter & Multi-Studio Subslots -------------------------- */
+.studio-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 1.1rem;
+  background: var(--bg-sunk);
+  border-bottom: 1px solid var(--border);
+}
+.studio-filter-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.studio-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.studio-filter-pill {
+  padding: 0.28rem 0.72rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border-radius: var(--r-full, 999px);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: all var(--t-fast) var(--ease);
+  white-space: nowrap;
+}
+.studio-filter-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.studio-filter-pill.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.studio-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.52rem;
+  border-radius: var(--r-full, 999px);
+  font-size: 0.74rem;
+  font-weight: 600;
+  background: var(--bg-sunk);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.cal-cell-multi {
+  padding: 2px;
+  vertical-align: top;
+}
+.studio-slot-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+.studio-subslot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  width: 100%;
+  min-height: 22px;
+  padding: 0.12rem 0.34rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--bg-sunk);
+  color: var(--ink-faint);
+  font-size: 0.64rem;
+  font-weight: 600;
+  line-height: 1.15;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease);
+}
+.studio-subslot.slot-available {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--ink-muted);
+}
+.studio-subslot.slot-available:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.studio-subslot.slot-notice {
+  background: var(--warn-wash);
+  color: var(--warn);
+}
+.studio-subslot.slot-notice:hover {
+  border-color: var(--warn);
+}
+.studio-subslot.slot-mine {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.studio-subslot.slot-booked {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--bg-sunk),
+    var(--bg-sunk) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+  border-color: var(--border);
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
+.studio-subslot.slot-booked.is-admin-selectable {
+  cursor: pointer;
+}
+.studio-subslot.slot-booked.is-admin-selectable:hover {
+  border-color: var(--accent);
+  background: var(--accent-wash, rgba(220, 38, 38, 0.06));
+}
+.studio-subslot.slot-past {
+  background: transparent;
+  color: var(--ink-faint);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.studio-subslot.slot-past.is-admin-selectable {
+  cursor: pointer;
+  opacity: 0.55;
+}
+.studio-subslot.slot-past.is-admin-selectable:hover {
+  opacity: 0.9;
+  background: var(--bg-sunk);
+  border-color: var(--border);
+}
+.studio-subslot.slot-blocked {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--bg-sunk),
+    var(--bg-sunk) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+  border-color: var(--border);
+  color: var(--ink-faint);
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+.studio-subslot.slot-blocked.is-admin-selectable,
+.studio-subslot.slot-lunch.is-admin-selectable {
+  cursor: pointer;
+}
+.studio-subslot.is-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.studio-subslot-name {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.studio-subslot-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18rem;
+  min-width: 0;
+  overflow: hidden;
+}
+.studio-subslot-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Mobile grouped multi-studio daylist */
+.daylist-group {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  padding: 0.6rem 0.7rem;
+  margin-bottom: 0.55rem !important;
+}
+.daylist-group-time {
+  font-weight: 700;
+  font-size: 0.86rem;
+  color: var(--ink);
+  margin-bottom: 0.45rem;
+}
+.daylist-group-studios {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.dayslot-studio {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.48rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg-sunk);
+  color: var(--ink);
+  font-size: 0.8rem;
+  cursor: pointer;
+  text-align: left;
+}
+.dayslot-studio.slot-available {
+  background: var(--surface);
+}
+.dayslot-studio.slot-mine {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.dayslot-studio.slot-booked,
+.dayslot-studio.slot-past,
+.dayslot-studio.slot-blocked {
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
+.dayslot-studio.is-admin-selectable {
+  cursor: pointer;
+}
+.dayslot-studio-name {
+  font-weight: 600;
+}
+.dayslot-studio-state {
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
 .cal-table {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
-  min-width: 620px;
+  min-width: 780px;
 }
 .cal-corner {
   width: 78px;

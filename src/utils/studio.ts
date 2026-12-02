@@ -161,6 +161,129 @@ export function formatDayNumber(iso: string): string {
   return String(new Date(`${iso}T12:00:00`).getDate());
 }
 
+export type StudioId = 'Studio 1' | 'Studio 2' | 'Studio 3';
+export type StudioFilter = 'ALL' | StudioId;
+
+export interface StudioDefinition {
+  id: StudioId;
+  shortCode: 'S1' | 'S2' | 'S3';
+  name: string;
+  fullLabel: string;
+}
+
+export const STUDIOS: readonly StudioDefinition[] = [
+  {
+    id: 'Studio 1',
+    shortCode: 'S1',
+    name: 'Main On-Air Studio',
+    fullLabel: 'Studio 1 – Main On-Air Studio',
+  },
+  {
+    id: 'Studio 2',
+    shortCode: 'S2',
+    name: 'Production Studio',
+    fullLabel: 'Studio 2 – Production Studio',
+  },
+  {
+    id: 'Studio 3',
+    shortCode: 'S3',
+    name: 'Podcast Suite',
+    fullLabel: 'Studio 3 – Podcast Suite',
+  },
+] as const;
+
+export function normalizeStudioId(raw?: string | null): StudioId {
+  if (!raw) return 'Studio 1';
+  const v = raw.trim().toLowerCase();
+  if (v.includes('studio 2') || v.includes('production') || v === '2' || v === 's2') {
+    return 'Studio 2';
+  }
+  if (v.includes('studio 3') || v.includes('podcast') || v === '3' || v === 's3') {
+    return 'Studio 3';
+  }
+  return 'Studio 1';
+}
+
+export function getStudioDefinition(studio?: string | null): StudioDefinition {
+  const id = normalizeStudioId(studio);
+  return STUDIOS.find((s) => s.id === id) ?? STUDIOS[0];
+}
+
+export function getStudioLabel(studio?: string | null): string {
+  return getStudioDefinition(studio).fullLabel;
+}
+
+export function getStudioShortLabel(studio?: string | null): StudioId {
+  return getStudioDefinition(studio).id;
+}
+
+function parseTimeMinutes(hhmm: string, isEnd = false): number {
+  const [h, m] = hhmm.slice(0, 5).split(':').map(Number);
+  const mins = (h || 0) * 60 + (m || 0);
+  if (isEnd && mins === 0) return 24 * 60;
+  return mins;
+}
+
+function addMinutesHHMM(hhmm: string, deltaMinutes: number): string {
+  const start = parseTimeMinutes(hhmm, false);
+  const total = start + deltaMinutes;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/** True if [startA, endA) and [startB, endB) overlap in time (touching endpoints do not overlap). */
+export function timeRangesOverlap(
+  startA: string,
+  endA: string,
+  startB: string,
+  endB: string,
+): boolean {
+  const aStart = parseTimeMinutes(startA, false);
+  const rawAEnd = parseTimeMinutes(endA, true);
+  const aEnd = rawAEnd > aStart ? rawAEnd : aStart + SLOT_MINUTES;
+  const bStart = parseTimeMinutes(startB, false);
+  const rawBEnd = parseTimeMinutes(endB, true);
+  const bEnd = rawBEnd > bStart ? rawBEnd : bStart + SLOT_MINUTES;
+  return aStart < bEnd && aEnd > bStart;
+}
+
+/**
+ * Frontend conflict detection scoped by booking_date + overlapping time range + canonical studio.
+ * Cancelled bookings never block availability.
+ */
+export function hasStudioConflict<
+  T extends {
+    id?: string;
+    booking_date: string;
+    start_time: string;
+    end_time?: string;
+    studio_name?: string | null;
+    status?: string;
+  },
+>(
+  bookings: readonly T[],
+  bookingDate: string,
+  startTime: string,
+  endTime: string | undefined,
+  studioName?: string | null,
+  excludeBookingId?: string,
+): T | null {
+  const targetStudio = normalizeStudioId(studioName);
+  const effectiveEnd = endTime ?? addMinutesHHMM(startTime, SLOT_MINUTES);
+
+  return (
+    bookings.find((b) => {
+      if (excludeBookingId && b.id === excludeBookingId) return false;
+      if (b.status === 'CANCELLED') return false;
+      if (b.booking_date !== bookingDate) return false;
+      if (normalizeStudioId(b.studio_name) !== targetStudio) return false;
+      const bEnd = b.end_time ?? addMinutesHHMM(b.start_time, SLOT_MINUTES);
+      return timeRangesOverlap(startTime, effectiveEnd, b.start_time, bEnd);
+    }) ?? null
+  );
+}
+
 export type SlotState =
   | 'AVAILABLE'   // free, and far enough ahead to book normally
   | 'NOTICE'      // free, but inside the 24-hour window
@@ -170,12 +293,24 @@ export type SlotState =
   | 'PAST'
   | 'BLOCKED';    // admin holiday / closure: bookings disabled
 
+export interface StudioSlotEntry {
+  studioId: StudioId;
+  shortCode: 'S1' | 'S2' | 'S3';
+  name: string;
+  fullLabel: string;
+  state: SlotState;
+  /** Only ever set for the viewer's own bookings (or when admin bookings are overlaid in UI). */
+  booking: StudioBookingRow | null;
+}
+
 export interface CalendarSlot extends GridSlot {
   date: string;
   state: SlotState;
   /** Only ever set for the viewer's own bookings. */
   booking: StudioBookingRow | null;
   holidayReason?: string | null;
+  /** Independent per-studio states for Studio 1, Studio 2, and Studio 3. */
+  studios: StudioSlotEntry[];
 }
 
 /**
@@ -217,23 +352,36 @@ export interface CalendarDay {
  * Exported and pure so the derivation can be tested without a browser: given
  * the same bookings and clock, it always produces the same states.
  */
+export interface OccupancyEntry {
+  booking_date: string;
+  start_time: string;
+  end_time?: string;
+  studio_name?: string | null;
+}
+
+/**
+ * Turns the fixed grid plus whatever the caller can see into the calendar.
+ *
+ * Exported and pure so the derivation can be tested without a browser: given
+ * the same bookings and clock, it always produces the same states.
+ *
+ * Availability is computed independently for each studio using
+ * `(booking_date + overlapping time range + studioId)`.
+ */
 export function deriveWeek(
   days: string[],
-  occupied: { booking_date: string; start_time: string }[],
+  occupied: OccupancyEntry[],
   mine: StudioBookingRow[],
   viewerId: string | null,
   blockedDates: Set<string> | Map<string, string | null> = new Set(),
   blockedSlots: Set<string> | Map<string, string | null> = new Set(),
+  studioFilter: StudioFilter = 'ALL',
 ): CalendarDay[] {
   // 'HH:MM:SS' comes back from postgres `time`; the grid uses 'HH:MM'.
   const key = (date: string, time: string) => `${date}|${time.slice(0, 5)}`;
 
-  const takenKeys = new Set(occupied.map((o) => key(o.booking_date, o.start_time)));
-  const mineByKey = new Map(
-    mine
-      .filter((b) => b.status !== 'CANCELLED')
-      .map((b) => [key(b.booking_date, b.start_time), b]),
-  );
+  const activeMine = mine.filter((b) => b.status !== 'CANCELLED');
+  const hasUnscopedOccupied = occupied.some((o) => o.studio_name === undefined);
 
   return days.map((date) => {
     const isDateBlocked =
@@ -241,13 +389,15 @@ export function deriveWeek(
     const holidayReason =
       blockedDates instanceof Map ? (blockedDates.get(date) ?? null) : null;
 
+    const dayOccupied = occupied.filter((o) => o.booking_date === date);
+    const dayMine = activeMine.filter((b) => b.booking_date === date);
+
     return {
       date,
       isBlocked: isDateBlocked,
       holidayReason,
       slots: buildGrid().map((slot) => {
         const k = key(date, slot.start);
-        const ownBooking = mineByKey.get(k) ?? null;
         const isSlotBlocked =
           isDateBlocked ||
           (blockedSlots instanceof Map ? blockedSlots.has(k) : blockedSlots.has(k));
@@ -255,28 +405,103 @@ export function deriveWeek(
           holidayReason ||
           (blockedSlots instanceof Map ? (blockedSlots.get(k) ?? null) : null);
 
+        const isPastSlot = isPast(date, slot.start);
+        const isNoticeSlot = !isPastSlot && withinNoticeWindow(date, slot.start);
+
+        const studioEntries: StudioSlotEntry[] = STUDIOS.map((studioDef) => {
+          const ownBooking =
+            dayMine.find(
+              (b) =>
+                normalizeStudioId(b.studio_name) === studioDef.id &&
+                timeRangesOverlap(
+                  slot.start,
+                  slot.end,
+                  b.start_time,
+                  b.end_time || addMinutesHHMM(b.start_time, SLOT_MINUTES),
+                ),
+            ) ?? null;
+
+          const isTaken = dayOccupied.some(
+            (o) =>
+              normalizeStudioId(o.studio_name) === studioDef.id &&
+              timeRangesOverlap(
+                slot.start,
+                slot.end,
+                o.start_time,
+                o.end_time || addMinutesHHMM(o.start_time, SLOT_MINUTES),
+              ),
+          );
+
+          let studioState: SlotState;
+          if (isSlotBlocked) {
+            studioState = 'BLOCKED';
+          } else if (slot.isLunch) {
+            studioState = 'LUNCH';
+          } else if (ownBooking && viewerId) {
+            studioState = 'MINE';
+          } else if (isTaken) {
+            studioState = 'BOOKED';
+          } else if (isPastSlot) {
+            studioState = 'PAST';
+          } else if (isNoticeSlot) {
+            studioState = 'NOTICE';
+          } else {
+            studioState = 'AVAILABLE';
+          }
+
+          if (ownBooking && viewerId && !slot.isLunch && !isSlotBlocked) {
+            studioState = 'MINE';
+          }
+
+          return {
+            studioId: studioDef.id,
+            shortCode: studioDef.shortCode,
+            name: studioDef.name,
+            fullLabel: studioDef.fullLabel,
+            state: studioState,
+            booking: viewerId ? ownBooking : null,
+          };
+        });
+
         let state: SlotState;
-        if (isSlotBlocked) {
-          state = 'BLOCKED';
-        } else if (slot.isLunch) {
-          state = 'LUNCH';
-        } else if (ownBooking && viewerId) {
-          state = 'MINE';
-        } else if (takenKeys.has(k)) {
-          state = 'BOOKED';
-        } else if (isPast(date, slot.start)) {
-          state = 'PAST';
-        } else if (withinNoticeWindow(date, slot.start)) {
-          state = 'NOTICE';
+        let booking: StudioBookingRow | null = null;
+
+        if (studioFilter !== 'ALL') {
+          const match = studioEntries.find((e) => e.studioId === studioFilter) ?? studioEntries[0];
+          state = match.state;
+          booking = match.booking;
         } else {
-          state = 'AVAILABLE';
+          const mineEntry = studioEntries.find((e) => e.state === 'MINE');
+          if (isSlotBlocked) {
+            state = 'BLOCKED';
+          } else if (slot.isLunch) {
+            state = 'LUNCH';
+          } else if (mineEntry) {
+            state = 'MINE';
+            booking = mineEntry.booking;
+          } else if (hasUnscopedOccupied && studioEntries[0].state === 'BOOKED') {
+            state = 'BOOKED';
+          } else if (studioEntries.some((e) => e.state === 'AVAILABLE')) {
+            state = 'AVAILABLE';
+          } else if (studioEntries.some((e) => e.state === 'NOTICE')) {
+            state = 'NOTICE';
+          } else if (studioEntries.some((e) => e.state === 'BOOKED')) {
+            state = 'BOOKED';
+          } else if (isPastSlot) {
+            state = 'PAST';
+          } else {
+            state = 'AVAILABLE';
+          }
         }
 
-        // A slot the viewer owns stays visible as theirs even once it has passed,
-        // so their own week does not silently empty out (unless explicitly blocked as a holiday).
-        if (ownBooking && slot.isLunch === false && !isSlotBlocked) state = 'MINE';
-
-        return { ...slot, date, state, booking: ownBooking, holidayReason: slotBlockedReason };
+        return {
+          ...slot,
+          date,
+          state,
+          booking,
+          holidayReason: slotBlockedReason,
+          studios: studioEntries,
+        };
       }),
     };
   });

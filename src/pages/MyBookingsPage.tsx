@@ -16,6 +16,8 @@ import {
   extractBookingScript,
   getDisplayNotes,
   getDisplayShowName,
+  getStudioLabel,
+  getStudioShortLabel,
   isStudioTourBooking,
   slotStartsAt,
 } from '@/utils/studio';
@@ -211,7 +213,8 @@ export function MyBookingsPage() {
       const programName = (r.program?.name || b.program?.name || '').toLowerCase();
       const ref = (b.reference || '').toLowerCase();
       const rjName = (r.user?.full_name || b.rj?.full_name || '').toLowerCase();
-      return programName.includes(q) || ref.includes(q) || rjName.includes(q);
+      const studioLabel = getStudioLabel(item.studio_name).toLowerCase();
+      return programName.includes(q) || ref.includes(q) || rjName.includes(q) || studioLabel.includes(q);
     });
   }, [groups, tab, searchQuery]);
 
@@ -319,6 +322,10 @@ export function MyBookingsPage() {
                     <p className="booking-meta">
                       {!isRequest && <span className="booking-ref">{booking.reference}</span>}
                       {!isRequest && <span className="dot">&middot;</span>}
+                      <span className="studio-pill" title={getStudioLabel(item.studio_name)}>
+                        {getStudioShortLabel(item.studio_name)}
+                      </span>
+                      <span className="dot">&middot;</span>
                       {item.language.charAt(0) + item.language.slice(1).toLowerCase()}
                       {oversees && (isRequest ? request.user : booking.rj) && (
                         <>
@@ -416,6 +423,7 @@ export function MyBookingsPage() {
                   <div className="booking-detail">
                     <dl className="review">
                       {!isRequest && <Detail label="Reference" value={booking.reference} />}
+                      <Detail label="Studio" value={getStudioLabel(item.studio_name)} />
                       <Detail label="Date" value={formatBookingDate(item.booking_date)} />
                       <Detail
                         label="Time"

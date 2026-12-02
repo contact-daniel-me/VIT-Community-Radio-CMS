@@ -19,13 +19,13 @@ import {
  */
 
 const STATE_LABEL: Record<SlotState, string> = {
-  AVAILABLE: 'Available',
-  NOTICE: 'Inside 24h',
+  AVAILABLE: 'Avail',
+  NOTICE: '24h',
   BOOKED: 'Booked',
   MINE: 'Yours',
-  LUNCH: 'Lunch break',
+  LUNCH: 'Lunch',
   PAST: 'Past',
-  BLOCKED: 'Blocked',
+  BLOCKED: 'Closed',
 };
 
 const STATE_LONG_LABEL: Record<SlotState, string> = {
@@ -220,10 +220,14 @@ export function StudioCalendar({
                     );
                   }
 
-                  // All-studios view divides each time cell into 3 compact horizontal sections
+                  // All-studios view displays all three studios side by side as 3 compact vertical cards
                   return (
                     <td key={slot.date} className="cal-cell cal-cell-multi">
-                      <div className="studio-slot-stack" role="group" aria-label={`${formatBookingDate(slot.date)} ${formatSlotTime(slot.start)} studios`}>
+                      <div
+                        className="studio-slot-grid"
+                        role="group"
+                        aria-label={`${formatBookingDate(slot.date)} ${formatSlotTime(slot.start)} studios`}
+                      >
                         {visibleStudios.map((entry) => {
                           const isSelected =
                             selected?.date === slot.date &&
@@ -236,15 +240,13 @@ export function StudioCalendar({
                             ? hasStudioConflict(adminBookings, slot.date, slot.start, slot.end, entry.studioId)
                             : null;
 
-                          const statusText = matchedAdminBooking && entry.state === 'BOOKED'
-                            ? matchedAdminBooking.rj?.full_name?.split(' ')[0] || STATE_LABEL[entry.state]
-                            : STATE_LABEL[entry.state];
+                          const statusText = STATE_LABEL[entry.state];
 
                           return (
                             <button
                               key={entry.studioId}
                               type="button"
-                              className={`studio-subslot slot-${entry.state.toLowerCase()} ${
+                              className={`studio-vcard slot-${entry.state.toLowerCase()} ${
                                 isSelected ? 'is-selected' : ''
                               } ${isAdminOverrideSlot ? 'is-admin-selectable' : ''}`}
                               disabled={!slotSelectable}
@@ -261,12 +263,12 @@ export function StudioCalendar({
                               }`}
                               onClick={() => onSelect(slot, entry)}
                             >
-                              <span className="studio-subslot-name">{entry.studioId}</span>
-                              <span className="studio-subslot-status">
+                              <span className="studio-vcard-name">{entry.studioId}</span>
+                              <span className="studio-vcard-status">
                                 <span aria-hidden="true" className="slot-mark">
                                   {slotGlyph(entry.state)}
                                 </span>
-                                <span className="studio-subslot-text">{statusText}</span>
+                                <span className="studio-vcard-state">{statusText}</span>
                               </span>
                             </button>
                           );

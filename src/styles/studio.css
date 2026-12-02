@@ -149,59 +149,96 @@
 
 .cal-cell-multi {
   padding: 2px;
-  vertical-align: top;
+  vertical-align: middle;
+  border-right: 1px solid var(--border);
 }
-.studio-slot-stack {
-  display: flex;
-  flex-direction: column;
+.cal-cell-multi:last-child,
+.cal-cell:last-child {
+  border-right: none;
+}
+.studio-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
   width: 100%;
 }
-.studio-subslot {
+.studio-vcard {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.25rem;
+  justify-content: center;
+  gap: 1px;
   width: 100%;
-  min-height: 22px;
-  padding: 0.12rem 0.34rem;
+  min-height: 36px;
+  padding: 2px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: 5px;
   background: var(--bg-sunk);
   color: var(--ink-faint);
-  font-size: 0.64rem;
+  font-size: 0.6rem;
   font-weight: 600;
-  line-height: 1.15;
+  line-height: 1.1;
   cursor: pointer;
-  text-align: left;
+  text-align: center;
   transition:
     background var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease),
     color var(--t-fast) var(--ease),
     transform var(--t-fast) var(--ease);
 }
-.studio-subslot.slot-available {
-  background: var(--surface);
-  border-color: var(--border);
-  color: var(--ink-muted);
+.studio-vcard.slot-available {
+  background: rgba(16, 185, 129, 0.10);
+  border-color: rgba(16, 185, 129, 0.34);
+  color: #047857;
 }
-.studio-subslot.slot-available:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+.studio-vcard.slot-available:hover {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: #10b981;
+  color: #065f46;
 }
-.studio-subslot.slot-notice {
-  background: var(--warn-wash);
-  color: var(--warn);
+.studio-vcard.slot-notice {
+  background: rgba(245, 158, 11, 0.13);
+  border-color: rgba(245, 158, 11, 0.38);
+  color: #b45309;
 }
-.studio-subslot.slot-notice:hover {
-  border-color: var(--warn);
+.studio-vcard.slot-notice:hover {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: #d97706;
 }
-.studio-subslot.slot-mine {
+.studio-vcard.slot-mine {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
 }
-.studio-subslot.slot-booked {
+.studio-vcard.slot-booked {
+  background: rgba(220, 38, 38, 0.08);
+  border-color: rgba(220, 38, 38, 0.26);
+  color: #b91c1c;
+  cursor: not-allowed;
+}
+.studio-vcard.slot-booked.is-admin-selectable {
+  cursor: pointer;
+}
+.studio-vcard.slot-booked.is-admin-selectable:hover {
+  background: rgba(220, 38, 38, 0.15);
+  border-color: #dc2626;
+}
+.studio-vcard.slot-past {
+  background: var(--bg-sunk);
+  border-color: transparent;
+  color: var(--ink-faint);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.studio-vcard.slot-past.is-admin-selectable {
+  cursor: pointer;
+  opacity: 0.65;
+}
+.studio-vcard.slot-past.is-admin-selectable:hover {
+  opacity: 0.95;
+  border-color: var(--border);
+}
+.studio-vcard.slot-blocked {
   background: repeating-linear-gradient(
     -45deg,
     var(--bg-sunk),
@@ -211,127 +248,145 @@
   );
   border-color: var(--border);
   color: var(--ink-faint);
+  opacity: 0.72;
   cursor: not-allowed;
 }
-.studio-subslot.slot-booked.is-admin-selectable {
-  cursor: pointer;
-}
-.studio-subslot.slot-booked.is-admin-selectable:hover {
-  border-color: var(--accent);
-  background: var(--accent-wash, rgba(220, 38, 38, 0.06));
-}
-.studio-subslot.slot-past {
-  background: transparent;
-  color: var(--ink-faint);
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.studio-subslot.slot-past.is-admin-selectable {
-  cursor: pointer;
-  opacity: 0.55;
-}
-.studio-subslot.slot-past.is-admin-selectable:hover {
-  opacity: 0.9;
+.studio-vcard.slot-lunch {
   background: var(--bg-sunk);
   border-color: var(--border);
-}
-.studio-subslot.slot-blocked {
-  background: repeating-linear-gradient(
-    -45deg,
-    var(--bg-sunk),
-    var(--bg-sunk) 4px,
-    transparent 4px,
-    transparent 8px
-  );
-  border-color: var(--border);
+  border-style: dashed;
   color: var(--ink-faint);
-  opacity: 0.7;
-  cursor: not-allowed;
+  opacity: 0.75;
 }
-.studio-subslot.slot-blocked.is-admin-selectable,
-.studio-subslot.slot-lunch.is-admin-selectable {
+.studio-vcard.slot-blocked.is-admin-selectable,
+.studio-vcard.slot-lunch.is-admin-selectable {
   cursor: pointer;
 }
-.studio-subslot.is-selected {
+.studio-vcard.is-selected {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-.studio-subslot-name {
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
+.studio-vcard-name {
+  font-size: 0.58rem;
   font-weight: 700;
+  letter-spacing: -0.02em;
   white-space: nowrap;
-  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
-.studio-subslot-status {
+.studio-vcard-status {
   display: inline-flex;
   align-items: center;
-  gap: 0.18rem;
-  min-width: 0;
+  justify-content: center;
+  gap: 2px;
+  font-size: 0.56rem;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: 100%;
   overflow: hidden;
 }
-.studio-subslot-text {
+.studio-vcard .slot-mark {
+  font-size: 0.64rem;
+  line-height: 1;
+}
+.studio-vcard-state {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Mobile grouped multi-studio daylist */
+[data-theme='dark'] .studio-vcard.slot-available {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.34);
+  color: #34d399;
+}
+[data-theme='dark'] .studio-vcard.slot-available:hover {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: #34d399;
+}
+[data-theme='dark'] .studio-vcard.slot-notice {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #fbbf24;
+}
+[data-theme='dark'] .studio-vcard.slot-booked {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.32);
+  color: #fca5a5;
+}
+
+/* Mobile grouped multi-studio daylist (3-column compact cards) */
 .daylist-group {
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface);
-  padding: 0.6rem 0.7rem;
-  margin-bottom: 0.55rem !important;
+  padding: 0.55rem 0.65rem;
+  margin-bottom: 0.5rem !important;
 }
 .daylist-group-time {
   font-weight: 700;
-  font-size: 0.86rem;
+  font-size: 0.84rem;
   color: var(--ink);
-  margin-bottom: 0.45rem;
+  margin-bottom: 0.4rem;
 }
 .daylist-group-studios {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.35rem;
 }
 .dayslot-studio {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+  justify-content: center;
+  gap: 0.15rem;
   width: 100%;
-  padding: 0.48rem 0.65rem;
+  padding: 0.42rem 0.25rem;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
   background: var(--bg-sunk);
   color: var(--ink);
-  font-size: 0.8rem;
+  font-size: 0.72rem;
   cursor: pointer;
-  text-align: left;
+  text-align: center;
 }
 .dayslot-studio.slot-available {
-  background: var(--surface);
+  background: rgba(16, 185, 129, 0.10);
+  border-color: rgba(16, 185, 129, 0.34);
+  color: #047857;
+}
+.dayslot-studio.slot-notice {
+  background: rgba(245, 158, 11, 0.13);
+  border-color: rgba(245, 158, 11, 0.38);
+  color: #b45309;
 }
 .dayslot-studio.slot-mine {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
 }
-.dayslot-studio.slot-booked,
+.dayslot-studio.slot-booked {
+  background: rgba(220, 38, 38, 0.08);
+  border-color: rgba(220, 38, 38, 0.26);
+  color: #b91c1c;
+  cursor: not-allowed;
+}
 .dayslot-studio.slot-past,
 .dayslot-studio.slot-blocked {
   color: var(--ink-faint);
+  opacity: 0.6;
   cursor: not-allowed;
 }
 .dayslot-studio.is-admin-selectable {
   cursor: pointer;
 }
 .dayslot-studio-name {
-  font-weight: 600;
+  font-weight: 700;
+  font-size: 0.7rem;
 }
 .dayslot-studio-state {
-  font-size: 0.75rem;
+  font-size: 0.66rem;
   white-space: nowrap;
 }
 
@@ -339,17 +394,21 @@
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
-  min-width: 780px;
+  min-width: 1020px;
 }
 .cal-corner {
-  width: 78px;
+  width: 68px;
 }
 .cal-head {
   padding: 0.35rem 0.2rem;
   border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
   text-align: center;
   font-weight: 600;
   transition: background var(--t-fast) var(--ease);
+}
+.cal-head:last-child {
+  border-right: none;
 }
 .cal-head-btn {
   background: transparent;
@@ -437,6 +496,7 @@
 }
 .cal-cell {
   padding: 2px;
+  border-right: 1px solid var(--border);
 }
 
 .slot {
@@ -471,34 +531,31 @@
 }
 
 .slot-available {
-  background: var(--surface);
-  border-color: var(--border);
-  color: var(--ink-muted);
+  background: rgba(16, 185, 129, 0.10);
+  border-color: rgba(16, 185, 129, 0.34);
+  color: #047857;
 }
 .slot-available:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+  background: rgba(16, 185, 129, 0.18);
+  border-color: #10b981;
+  color: #065f46;
   transform: translateY(-1px);
 }
 .slot-notice {
-  background: var(--warn-wash);
-  color: var(--warn);
+  background: rgba(245, 158, 11, 0.13);
+  border-color: rgba(245, 158, 11, 0.38);
+  color: #b45309;
 }
 .slot-notice:hover {
-  border-color: var(--warn);
+  background: rgba(245, 158, 11, 0.22);
+  border-color: #d97706;
   transform: translateY(-1px);
 }
-/* Hatching, not just a grey fill: a booked slot should read as blocked even
-   when the page is printed or the colours are inverted. */
+/* Hatching + subtle red tint: reads clearly as booked even in greyscale print. */
 .slot-booked {
-  background: repeating-linear-gradient(
-    -45deg,
-    var(--bg-sunk),
-    var(--bg-sunk) 5px,
-    transparent 5px,
-    transparent 10px
-  );
-  color: var(--ink-faint);
+  background: rgba(220, 38, 38, 0.08);
+  border-color: rgba(220, 38, 38, 0.26);
+  color: #b91c1c;
   cursor: not-allowed;
 }
 .slot-mine {

@@ -1,27 +1,23 @@
 ﻿-- =============================================================================
--- VIT COMMUNITY RADIO CMS -- MULTI-STUDIO BOOKING & AVAILABILITY MANAGEMENT
+-- VIT COMMUNITY RADIO CMS -- ENSURE MULTI-STUDIO SCHEMA & OVERLAP VALIDATION
 --
--- Supports three independent studios with separate availability & conflict
--- validation:
---   1. Studio 1 (Main On-Air Studio)
---   2. Studio 2 (Production Studio)
---   3. Studio 3 (Podcast Suite)
---
--- Changes:
---   1. Canonical studio normalization helper `app.canonical_studio(text)`.
---   2. Safely migrates existing bookings to non-null studio identifiers and adds
---      studio check constraints on studio_bookings and studio_booking_requests.
---   3. Scopes unique slot index & overlap conflict trigger per studio + date +
---      overlapping time range [start_time, end_time), preventing race conditions
---      (including simultaneous admin bookings) via advisory xact lock.
---   4. Exposes anonymous-safe per-studio occupancy view `v_public_studio_occupancy`.
---   5. Provides atomic `public.create_studio_booking(...)` RPC and updates
---      `public.approve_booking_request(uuid)` to preserve & validate studio.
+-- Self-contained idempotent migration ensuring:
+--   1. studio_name column exists on studio_bookings and studio_booking_requests
+--      with existing records preserved and normalized ('Studio 1' default).
+--   2. Per-studio unique slot index on (booking_date, start_time, canonical_studio(studio_name))
+--      and time-overlap trigger scoped strictly per (booking_date, studio_name)
+--      with transaction advisory lock to eliminate race conditions.
+--   3. Variable/custom admin durations (e.g. 7:45 PM - 8:15 PM) and overlapping
+--      checks work per studio while strictly enforcing RJ 30-min grid rules.
+--   4. Safe audit logging even if studio_holidays has not been provisioned.
 -- =============================================================================
 
--- -----------------------------------------------------------------------------
--- 1. Studio normalization helper
--- -----------------------------------------------------------------------------
+alter table public.studio_bookings
+  add column if not exists studio_name text default 'Studio 1';
+
+alter table public.studio_booking_requests
+  add column if not exists studio_name text default 'Studio 1';
+
 create or replace function app.canonical_studio(p_studio text)
 returns text
 language sql
@@ -39,52 +35,68 @@ as $$
   end;
 $$;
 
-comment on function app.canonical_studio(text) is
-  'Maps any studio identifier or descriptive label to its canonical identifier: Studio 1, Studio 2, or Studio 3.';
-
--- -----------------------------------------------------------------------------
--- 2. Safely migrate existing bookings and enforce studio identifier column
--- -----------------------------------------------------------------------------
 update public.studio_bookings
-   set studio_name = 'Studio 1'
+   set studio_name = app.canonical_studio(studio_name)
  where studio_name is null
-    or btrim(studio_name) = '';
+    or btrim(studio_name) = ''
+    or studio_name is distinct from app.canonical_studio(studio_name);
+
+update public.studio_booking_requests
+   set studio_name = app.canonical_studio(studio_name)
+ where studio_name is null
+    or btrim(studio_name) = ''
+    or studio_name is distinct from app.canonical_studio(studio_name);
 
 alter table public.studio_bookings
   alter column studio_name set default 'Studio 1',
   alter column studio_name set not null;
 
-alter table public.studio_bookings
-  drop constraint if exists bookings_on_grid;
-
-alter table public.studio_bookings
-  add constraint bookings_on_grid check (
-    origin = 'ADMIN_OVERRIDE'
-    or (extract(minute from start_time) in (0, 30) and extract(second from start_time) = 0)
-  );
-
-alter table public.studio_bookings
-  drop constraint if exists bookings_valid_studio;
-
-alter table public.studio_bookings
-  add constraint bookings_valid_studio check (
-    lower(btrim(studio_name)) ~ '^(studio\s*[123](\b|\s|$)|s[123]$)'
-  );
-
 alter table public.studio_booking_requests
-  add column if not exists studio_name text not null default 'Studio 1';
+  alter column studio_name set default 'Studio 1',
+  alter column studio_name set not null;
 
-alter table public.studio_booking_requests
-  drop constraint if exists booking_requests_valid_studio;
+-- Grid & override constraints (strict for RJ, flexible for ADMIN_OVERRIDE)
+alter table public.studio_bookings drop constraint if exists bookings_operating_hours;
+alter table public.studio_bookings add constraint bookings_operating_hours check (
+  origin = 'ADMIN_OVERRIDE'
+  or (start_time >= time '09:00' and end_time <= time '20:00')
+);
 
-alter table public.studio_booking_requests
-  add constraint booking_requests_valid_studio check (
-    lower(btrim(studio_name)) ~ '^(studio\s*[123](\b|\s|$)|s[123]$)'
-  );
+alter table public.studio_bookings drop constraint if exists bookings_not_lunch;
+alter table public.studio_bookings add constraint bookings_not_lunch check (
+  origin = 'ADMIN_OVERRIDE'
+  or (start_time < time '13:00' or start_time >= time '14:00')
+);
 
--- -----------------------------------------------------------------------------
--- 3. Per-studio unique slot indexes & time-range overlap conflict protection
--- -----------------------------------------------------------------------------
+alter table public.studio_bookings drop constraint if exists bookings_on_grid;
+alter table public.studio_bookings add constraint bookings_on_grid check (
+  origin = 'ADMIN_OVERRIDE'
+  or (extract(minute from start_time) in (0, 30) and extract(second from start_time) = 0)
+);
+
+alter table public.studio_bookings drop constraint if exists bookings_half_hour;
+alter table public.studio_bookings add constraint bookings_half_hour check (
+  origin = 'ADMIN_OVERRIDE'
+  or (end_time - start_time) = interval '30 minutes'
+);
+
+alter table public.studio_bookings drop constraint if exists bookings_override_needs_reason;
+alter table public.studio_bookings add constraint bookings_override_needs_reason check (
+  origin <> 'ADMIN_OVERRIDE'
+  or char_length(btrim(coalesce(override_reason, ''))) >= 5
+);
+
+alter table public.studio_bookings drop constraint if exists bookings_valid_studio;
+alter table public.studio_bookings add constraint bookings_valid_studio check (
+  lower(btrim(studio_name)) ~ '^(studio\s*[123](\b|\s|$)|s[123]$)'
+);
+
+alter table public.studio_booking_requests drop constraint if exists booking_requests_valid_studio;
+alter table public.studio_booking_requests add constraint booking_requests_valid_studio check (
+  lower(btrim(studio_name)) ~ '^(studio\s*[123](\b|\s|$)|s[123]$)'
+);
+
+-- Replace global (booking_date, start_time) index with per-studio unique index
 drop index if exists public.studio_bookings_slot_key;
 create unique index studio_bookings_slot_key
   on public.studio_bookings (booking_date, start_time, app.canonical_studio(studio_name))
@@ -99,6 +111,10 @@ create index if not exists studio_bookings_date_studio_idx
   on public.studio_bookings (booking_date, app.canonical_studio(studio_name), start_time)
   where status <> 'CANCELLED';
 
+-- Remove legacy pre-multi-studio trigger name if present and install per-studio overlap guard
+drop trigger if exists studio_bookings_prevent_regular_double_booking on public.studio_bookings;
+drop trigger if exists studio_bookings_00_conflict_guard on public.studio_bookings;
+
 create or replace function app.prevent_regular_double_booking()
 returns trigger
 language plpgsql
@@ -110,15 +126,13 @@ declare
   v_has_any_overlap boolean := false;
   v_has_override_overlap boolean := false;
 begin
-  -- Cancelled rows never block availability or trigger conflict checks.
   if new.status = 'CANCELLED' then
     return new;
   end if;
 
   v_studio := app.canonical_studio(new.studio_name);
 
-  -- Serialize concurrent inserts/updates for the same date + studio so two
-  -- administrators or RJs submitting simultaneously cannot race past checks.
+  -- Lock strictly per (booking_date + canonical studio) so different studios never block each other
   perform pg_advisory_xact_lock(hashtext(new.booking_date::text || '|' || v_studio));
 
   select
@@ -148,8 +162,6 @@ begin
       using errcode = '23505';
   end if;
 
-  -- Prevent duplicate ADMIN_OVERRIDE bookings racing on the same studio slot,
-  -- and prevent accidental overlap when app.reject_any_conflict is enabled.
   if new.origin = 'ADMIN_OVERRIDE' then
     if (coalesce(current_setting('app.reject_any_conflict', true), 'off') = 'on' and v_has_any_overlap)
        or v_has_override_overlap then
@@ -162,15 +174,11 @@ begin
 end;
 $$;
 
-drop trigger if exists studio_bookings_prevent_regular_double_booking on public.studio_bookings;
-drop trigger if exists studio_bookings_00_conflict_guard on public.studio_bookings;
 create trigger studio_bookings_00_conflict_guard
   after insert or update on public.studio_bookings
   for each row execute function app.prevent_regular_double_booking();
 
--- -----------------------------------------------------------------------------
--- 4. Update audit logging to scope conflict check to same studio + overlap
--- -----------------------------------------------------------------------------
+-- Audit trigger resilient to environments without studio_holidays
 create or replace function app.log_booking_change()
 returns trigger
 language plpgsql
@@ -189,7 +197,6 @@ begin
 
   if tg_op = 'INSERT' then
     if new.origin = 'ADMIN_OVERRIDE' then
-      -- 1. Check if the same studio was already booked for an overlapping time
       select count(*) into v_existing_count
       from public.studio_bookings
       where booking_date = new.booking_date
@@ -199,18 +206,20 @@ begin
         and new.start_time < end_time
         and new.end_time > start_time;
 
-      -- 2. Check if the slot was blocked by a holiday
-      select exists (
-        select 1 from public.studio_holidays
-        where new.booking_date between start_date and end_date
-          and (
-            slots is null
-            or cardinality(slots) = 0
-            or to_char(new.start_time, 'HH24:MI') = any(slots)
+      if to_regclass('public.studio_holidays') is not null then
+        execute $q$
+          select exists (
+            select 1 from public.studio_holidays
+            where $1 between start_date and end_date
+              and (
+                slots is null
+                or cardinality(slots) = 0
+                or to_char($2, 'HH24:MI') = any(slots)
+              )
           )
-      ) into v_is_holiday;
+        $q$ into v_is_holiday using new.booking_date, new.start_time;
+      end if;
 
-      -- 3. Check start time in IST
       v_start_ist := (new.booking_date + new.start_time) at time zone 'Asia/Kolkata';
 
       if v_existing_count > 0 then
@@ -287,7 +296,6 @@ begin
 end;
 $$;
 
--- -----------------------------------------------------------------------------
 -- 5. Atomic booking RPC preventing race conditions across concurrent admins/RJs
 -- -----------------------------------------------------------------------------
 create or replace function public.create_studio_booking(
@@ -510,6 +518,11 @@ comment on view public.v_public_studio_occupancy is
   'Anonymous-safe per-studio occupancy: booking_date, start_time, end_time, and canonical studio_name only. No identity or show details.';
 
 grant select on public.v_public_studio_occupancy to anon, authenticated;
+
+-- Preserve distinct v_public_studio_calendar view for backward compatibility
+create or replace view public.v_public_studio_calendar with (security_invoker = off) as
+select distinct b.booking_date, b.start_time, b.end_time from public.studio_bookings b where b.status <> 'CANCELLED';
+grant select on public.v_public_studio_calendar to anon, authenticated;
 
 -- =============================================================================
 -- VIT COMMUNITY RADIO CMS -- MULTI-STUDIO SCHEDULE PROPAGATION ISOLATION

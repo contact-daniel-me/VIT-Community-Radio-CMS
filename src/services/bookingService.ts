@@ -69,6 +69,8 @@ export type LineupBookingRow = LineupBooking;
 export interface BookingInput {
   booking_date: string;
   start_time: string;
+  /** Optional explicit end time (defaults to 30 minutes after start_time) */
+  end_time?: string;
   program_id: string;
   language: ShowLanguage;
   script_status: ScriptApproval;
@@ -385,11 +387,16 @@ export const bookingService = {
     }
 
     const startTime = input.start_time.length === 5 ? `${input.start_time}:00` : input.start_time;
-    const [h, m] = input.start_time.split(':').map(Number);
-    const endMinutes = h * 60 + m + 30;
-    const endTime = `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(
-      endMinutes % 60,
-    ).padStart(2, '0')}:00`;
+    const endTime = (() => {
+      if (input.end_time) {
+        return input.end_time.length === 5 ? `${input.end_time}:00` : input.end_time;
+      }
+      const [h, m] = input.start_time.split(':').map(Number);
+      const endMinutes = h * 60 + m + 30;
+      return `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(
+        endMinutes % 60,
+      ).padStart(2, '0')}:00`;
+    })();
 
     // Frontend conflict check for the chosen studio + date + time overlap
     if (!input.allow_conflict_override) {
@@ -476,8 +483,16 @@ export const bookingService = {
       data = ins.data as StudioBookingRow | null;
       error = ins.error;
 
-      // If studio_name column is not present on an older database schema, retry without it
+      // If studio_name column is not present on an older database schema:
+      // only retry without studio_name for Studio 1; never silently remap Studio 2/3 into Studio 1.
       if (error && (error.code === '42703' || /studio_name/i.test(error.message ?? '')) && 'studio_name' in payload) {
+        if (canonicalStudio !== 'Studio 1') {
+          throw new AppError(
+            'VALIDATION',
+            `Multi-studio bookings (${getStudioLabel(canonicalStudio)}) require the multi-studio database migration to be applied.`,
+            error,
+          );
+        }
         delete payload.studio_name;
         const retry = await supabase
           .from('studio_bookings')

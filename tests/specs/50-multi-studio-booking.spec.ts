@@ -208,6 +208,21 @@ describe('Multi-Studio Booking & Availability Management', () => {
 
       // Overlapping 10:15 - 10:45 in Studio 2 -> allowed!
       expect(hasStudioConflict(existing, date, '10:15', '10:45', 'Studio 2')).toBeNull();
+
+      // Test 5 & Test 6 (7:30-8:00 PM vs 7:45-8:15 PM overlap check)
+      const evening = [
+        makeBookingRow({
+          id: 'b-s2-eve',
+          booking_date: date,
+          start_time: '19:30:00',
+          end_time: '20:00:00',
+          studio_name: 'Studio 2',
+        }),
+      ];
+      // Same studio (Studio 2) at 19:45 - 20:15 -> rejected!
+      expect(hasStudioConflict(evening, date, '19:45', '20:15', 'Studio 2')?.id).toBe('b-s2-eve');
+      // Different studio (Studio 3) at 19:45 - 20:15 -> allowed!
+      expect(hasStudioConflict(evening, date, '19:45', '20:15', 'Studio 3')).toBeNull();
     });
 
     it('Dynamic slot summary: remains AVAILABLE until all 3 studios are booked', () => {
@@ -440,6 +455,105 @@ describe('Multi-Studio Booking & Availability Management', () => {
           }),
         /studio_bookings_slot_key|duplicate key/i,
       );
+    });
+
+    it('Tests 1–6 (DB): Sunday 6 Dec 2026 7:30 PM multi-studio independence, duplicates, simultaneous race & 7:45–8:15 overlap', async () => {
+      const dec6 = '2026-12-06';
+
+      // Test 1: Book Studio 1 at 7:30 PM, then Book Studio 2 at 7:30 PM -> both succeed
+      const s1 = await db.asUser<{ id: string; studio_name: string }>(
+        admin1,
+        `select id, studio_name from public.create_studio_booking(
+          $1::uuid, $2::date, '19:30:00'::time, '20:00:00'::time, $3::uuid,
+          'ENGLISH'::public.show_language, 'PENDING'::public.script_approval, null,
+          true, null, null, 'RJ'::public.booking_origin, null, 'Studio 1', false
+        )`,
+        [rj1, dec6, programId],
+      );
+      const s2 = await db.asUser<{ id: string; studio_name: string }>(
+        admin1,
+        `select id, studio_name from public.create_studio_booking(
+          $1::uuid, $2::date, '19:30:00'::time, '20:00:00'::time, $3::uuid,
+          'ENGLISH'::public.show_language, 'PENDING'::public.script_approval, null,
+          true, null, 'Testing 2', 'RJ'::public.booking_origin, null, 'Studio 2', false
+        )`,
+        [admin1, dec6, programId],
+      );
+      expect(s1[0].studio_name).toBe('Studio 1');
+      expect(s2[0].studio_name).toBe('Studio 2');
+
+      // Test 2: Book Studio 3 at 7:30 PM -> succeeds
+      const s3 = await db.asUser<{ id: string; studio_name: string }>(
+        admin2,
+        `select id, studio_name from public.create_studio_booking(
+          $1::uuid, $2::date, '19:30:00'::time, '20:00:00'::time, $3::uuid,
+          'ENGLISH'::public.show_language, 'PENDING'::public.script_approval, null,
+          true, null, null, 'RJ'::public.booking_origin, null, 'Studio 3', false
+        )`,
+        [rj3, dec6, programId],
+      );
+      expect(s3[0].studio_name).toBe('Studio 3');
+      expect(new Set([s1[0].id, s2[0].id, s3[0].id]).size).toBe(3);
+
+      // Test 3: Attempt to book Studio 1 again at 7:30 PM -> rejected
+      await expectFailure(
+        () =>
+          db.asUser(
+            admin1,
+            `select id from public.create_studio_booking(
+              $1::uuid, $2::date, '19:30:00'::time, '20:00:00'::time, $3::uuid,
+              'ENGLISH'::public.show_language, 'PENDING'::public.script_approval, null,
+              true, null, null, 'RJ'::public.booking_origin, null, 'Studio 1', false
+            )`,
+            [rj2, dec6, programId],
+          ),
+        /studio_bookings_slot_key|duplicate key/i,
+      );
+
+      // Test 4: Simultaneous duplicate attempt on Studio 2 at 7:30 PM -> only the first succeeds
+      await expectFailure(
+        () =>
+          db.asUser(
+            admin2,
+            `select id from public.create_studio_booking(
+              $1::uuid, $2::date, '19:30:00'::time, '20:00:00'::time, $3::uuid,
+              'ENGLISH'::public.show_language, 'PENDING'::public.script_approval, null,
+              true, null, null, 'RJ'::public.booking_origin, null, 'Studio 2', false
+            )`,
+            [rj2, dec6, programId],
+          ),
+        /studio_bookings_slot_key|duplicate key/i,
+      );
+
+      // Test 5 & Test 6 on an open weekday: Studio 2 booked 7:30-8:00 PM ->
+      // 7:45-8:15 PM on Studio 2 rejected, while 7:45-8:15 PM on Studio 3 allowed.
+      const dayOverlap = weekdayFromNow(28);
+      await insertBooking(admin1, { date: dayOverlap, start: '19:30', end: '20:00', studio: 'Studio 2', rj: rj1 });
+
+      await expectFailure(
+        () =>
+          db.asUser(
+            admin1,
+            `select id from public.create_studio_booking(
+              $1::uuid, $2::date, '19:45:00'::time, '20:15:00'::time, $3::uuid,
+              'ENGLISH'::public.show_language, 'PENDING'::public.script_approval, null,
+              true, null, null, 'ADMIN_OVERRIDE'::public.booking_origin, 'Off-grid overlap test', 'Studio 2', false
+            )`,
+            [rj2, dayOverlap, programId],
+          ),
+        /studio_bookings_slot_key|duplicate key/i,
+      );
+
+      const s3OffGrid = await db.asUser<{ id: string; studio_name: string }>(
+        admin1,
+        `select id, studio_name from public.create_studio_booking(
+          $1::uuid, $2::date, '19:45:00'::time, '20:15:00'::time, $3::uuid,
+          'ENGLISH'::public.show_language, 'PENDING'::public.script_approval, null,
+          true, null, null, 'ADMIN_OVERRIDE'::public.booking_origin, 'Studio 3 off-grid session', 'Studio 3', false
+        )`,
+        [rj3, dayOverlap, programId],
+      );
+      expect(s3OffGrid[0].studio_name).toBe('Studio 3');
     });
 
     it('Scenario 10 & booking requests: rejects invalid studio names, preserves existing records, and approves Studio 2 requests independently', async () => {

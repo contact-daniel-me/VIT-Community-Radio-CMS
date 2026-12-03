@@ -21,6 +21,7 @@ import {
   isDateInPast,
   isPast,
   normalizeStudioId,
+  timeRangesOverlap,
   withinNoticeWindow,
   type StudioId,
 } from '@/utils/studio';
@@ -188,15 +189,18 @@ export function BookingDialog({
 
   const [sh, sm] = slotStart.split(':').map(Number);
   const startMinutes = (sh || 0) * 60 + (sm || 0);
+  const [eh, em] = slotEnd.split(':').map(Number);
+  const endMinutes = (eh || 0) * 60 + (em || 0);
   const isLunch = startMinutes >= 13 * 60 && startMinutes < 14 * 60;
-  const isOutsideHours = startMinutes < 9 * 60 || startMinutes >= 20 * 60;
+  const isOutsideHours = startMinutes < 9 * 60 || endMinutes > 20 * 60;
+  const isOffGrid = sm !== 0 && sm !== 30;
 
   const activeConflictSource = dynamicConflict ?? existingBooking;
   const slotConflict =
     activeConflictSource &&
     activeConflictSource.status !== 'CANCELLED' &&
     activeConflictSource.booking_date === slotDate &&
-    activeConflictSource.start_time.slice(0, 5) === slotStart.slice(0, 5) &&
+    timeRangesOverlap(slotStart, slotEnd, activeConflictSource.start_time, activeConflictSource.end_time) &&
     normalizeStudioId(activeConflictSource.studio_name) === selectedStudio
       ? activeConflictSource
       : null;
@@ -212,6 +216,9 @@ export function BookingDialog({
   }
   if (isOutsideHours) {
     detectedRestrictions.push('Outside Operating Hours (Before 9:00 AM / After 8:00 PM)');
+  }
+  if (isOffGrid) {
+    detectedRestrictions.push('Off-Grid Start Time');
   }
   if (isBlocked) {
     detectedRestrictions.push(

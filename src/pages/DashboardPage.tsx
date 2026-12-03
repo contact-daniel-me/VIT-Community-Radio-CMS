@@ -510,9 +510,9 @@ export function DashboardPage() {
         {/* COLUMN 2: Upcoming Bookings */}
         <div className="stack" style={{ gap: '1.5rem' }}>
           <section className="card fade-in" style={{ flex: 1 }}>
-            <div className="row spread align-center" style={{ marginBottom: '1rem' }}>
+            <div className="row spread align-center" style={{ marginBottom: '0.85rem' }}>
               <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Upcoming Bookings</h2>
-              <Link to="/bookings" className="muted small" style={{ fontWeight: 600, textDecoration: 'none' }}>
+              <Link to="/bookings" className="muted small" style={{ fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap' }}>
                 View all →
               </Link>
             </div>
@@ -521,41 +521,35 @@ export function DashboardPage() {
             ) : upcomingBookings.length === 0 ? (
               <CompactEmptyState message="No upcoming bookings." />
             ) : (
-              <div className="stack" style={{ gap: '0.25rem' }}>
-                {upcomingBookings.map((b: BookingWithPeople) => (
-                  <div
-                    key={b.id}
-                    className="row spread align-center list-item small"
-                    style={{ padding: '0.75rem 0' }}
-                  >
-                    <div style={{ flex: 1, minWidth: 0, paddingRight: '0.75rem' }}>
-                      <div className="muted small" style={{ marginBottom: '0.2rem' }}>
-                        {formatDate(b.booking_date)} &middot;{' '}
-                        {formatTime(b.booking_date + 'T' + b.start_time)} –{' '}
-                        {formatTime(b.booking_date + 'T' + b.end_time)}
+              <div className="dash-booking-list">
+                {upcomingBookings.map((b: BookingWithPeople) => {
+                  const showTitle = getShowTitle(b.program?.name, b.notes, b.episode?.title);
+                  const dateLabel = formatDate(b.booking_date);
+                  const startLabel = formatTime(b.booking_date + 'T' + b.start_time);
+                  const endLabel = formatTime(b.booking_date + 'T' + b.end_time);
+
+                  return (
+                    <div key={b.id} className="dash-booking-row">
+                      <div className="dash-booking-main">
+                        <div className="dash-booking-meta">
+                          {dateLabel} &middot; {startLabel} &ndash; {endLabel}
+                        </div>
+                        <strong className="dash-booking-title" title={showTitle}>
+                          {showTitle}
+                        </strong>
+                        {b.episode && (
+                          <div className="dash-booking-sub">{b.episode.status}</div>
+                        )}
                       </div>
-                      <strong style={{ display: 'block', fontSize: '0.95rem' }}>
-                        {getShowTitle(b.program?.name, b.notes, b.episode?.title)}
-                      </strong>
-                      {b.episode && <div className="muted small" style={{ marginTop: '0.2rem' }}>{b.episode.status}</div>}
+                      <div className="dash-booking-actions">
+                        <UnifiedStatusBadge booking={b} episode={b.episode} />
+                        <Link to="/bookings" className="btn btn-outline small dash-manage-btn">
+                          Manage
+                        </Link>
+                      </div>
                     </div>
-                    <div className="row align-center" style={{ gap: '0.5rem', flexShrink: 0 }}>
-                      <UnifiedStatusBadge booking={b} episode={b.episode} />
-                      <Link
-                        to="/bookings"
-                        className="btn btn-outline small"
-                        style={{
-                          padding: '0.2rem 0.55rem',
-                          fontSize: '0.8rem',
-                          textDecoration: 'none',
-                          display: 'inline-block',
-                        }}
-                      >
-                        Manage
-                      </Link>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>

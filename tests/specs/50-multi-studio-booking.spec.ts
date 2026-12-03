@@ -209,6 +209,32 @@ describe('Multi-Studio Booking & Availability Management', () => {
       // Overlapping 10:15 - 10:45 in Studio 2 -> allowed!
       expect(hasStudioConflict(existing, date, '10:15', '10:45', 'Studio 2')).toBeNull();
     });
+
+    it('Dynamic slot summary: remains AVAILABLE until all 3 studios are booked', () => {
+      const date = weekdayFromNow(13);
+
+      // 2 studios booked -> slot overall stays AVAILABLE because Studio 2 is free
+      const twoBooked = [
+        { booking_date: date, start_time: '11:00:00', end_time: '11:30:00', studio_name: 'Studio 1' },
+        { booking_date: date, start_time: '11:00:00', end_time: '11:30:00', studio_name: 'Studio 3' },
+      ];
+      const [partialDay] = deriveWeek([date], twoBooked, [], 'rj-1');
+      const partialSlot = partialDay.slots.find((s) => s.start === '11:00')!;
+      expect(partialSlot.state).toBe('AVAILABLE');
+      expect(partialSlot.studios.find((s) => s.studioId === 'Studio 1')?.state).toBe('BOOKED');
+      expect(partialSlot.studios.find((s) => s.studioId === 'Studio 2')?.state).toBe('AVAILABLE');
+      expect(partialSlot.studios.find((s) => s.studioId === 'Studio 3')?.state).toBe('BOOKED');
+
+      // All 3 studios booked -> slot overall becomes BOOKED
+      const allThreeBooked = [
+        ...twoBooked,
+        { booking_date: date, start_time: '11:00:00', end_time: '11:30:00', studio_name: 'Studio 2' },
+      ];
+      const [fullDay] = deriveWeek([date], allThreeBooked, [], 'rj-1');
+      const fullSlot = fullDay.slots.find((s) => s.start === '11:00')!;
+      expect(fullSlot.state).toBe('BOOKED');
+      expect(fullSlot.studios.every((s) => s.state === 'BOOKED')).toBe(true);
+    });
   });
 
   // ===========================================================================
@@ -229,6 +255,9 @@ describe('Multi-Studio Booking & Availability Management', () => {
       expect(b1[0].studio_name).toBe('Studio 1');
       expect(b2[0].studio_name).toBe('Studio 2');
       expect(b3[0].studio_name).toBe('Studio 3');
+      // Distinct IDs & references — none overwritten
+      expect(new Set([b1[0].id, b2[0].id, b3[0].id]).size).toBe(3);
+      expect(new Set([b1[0].reference, b2[0].reference, b3[0].reference]).size).toBe(3);
 
       // Public occupancy view lists all 3 independent studios with zero PII
       const occ = await db.asAnon<{ booking_date: string; start_time: string; studio_name: string }>(
@@ -311,7 +340,14 @@ describe('Multi-Studio Booking & Availability Management', () => {
         b1[0].id,
       ]);
 
-      // Studio 2 is still booked
+      // Studio 2 is still booked AND cancellation of Studio 1 never deletes Studio 2 schedule/booking
+      const schedulesForDate = await db.asUser<{ id: string; notes: string | null }>(
+        admin1,
+        `select id, notes from public.schedules where program_id = $1 and notes like '%VCR-%'`,
+        [programId],
+      );
+      expect(schedulesForDate.some((s) => s.notes?.includes(b1[0].reference))).toBe(false);
+
       await expectFailure(
         () => insertBooking(rj3, { date, start: '14:30', studio: 'Studio 2' }),
         /studio_bookings_slot_key|duplicate key/i,

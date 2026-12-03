@@ -11,7 +11,6 @@ import { bookingService, type BookingWithPeople } from '@/services/bookingServic
 import { can } from '@/lib/permissions';
 import type { CalendarSlot } from '@/utils/studio';
 import {
-  STUDIOS,
   addDays,
   addMonths,
   addYears,
@@ -27,7 +26,6 @@ import {
   mondayOf,
   normalizeStudioId,
   weekdaysFrom,
-  type StudioFilter,
   type StudioId,
   type StudioSlotEntry,
 } from '@/utils/studio';
@@ -48,13 +46,13 @@ interface PromptState {
 /**
  * The studio calendar and historical bookings overview.
  *
- * Supports three independent studios (Studio 1, Studio 2, Studio 3), per-studio
- * filtering, administrator override/manual booking, and full booking management.
+ * Supports three independent studios (Studio 1, Studio 2, Studio 3), contextual
+ * per-slot studio selection, administrator override/manual booking, and full
+ * booking management.
  */
 export function StudioAvailability({ showHeading = true }: { showHeading?: boolean } = {}) {
   const { session, profile } = useAuth();
   const [monday, setMonday] = useState(() => mondayOf(new Date()));
-  const [studioFilter, setStudioFilter] = useState<StudioFilter>('ALL');
   const [selected, setSelected] = useState<SelectedSlot | null>(null);
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [managingBooking, setManagingBooking] = useState<BookingWithPeople | null>(null);
@@ -73,8 +71,8 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
   const days = useMemo(() => weekdaysFrom(monday), [monday]);
 
   const week = useAsync(
-    () => bookingService.getWeek(monday, profile?.id ?? null, studioFilter),
-    [monday, profile?.id, studioFilter],
+    () => bookingService.getWeek(monday, profile?.id ?? null),
+    [monday, profile?.id],
   );
 
   const weekBookings = useAsync(
@@ -163,11 +161,7 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
   const activeDayIsBlocked = activeDayObj?.isBlocked;
   const activeHolidayReason = activeDayObj?.holidayReason;
 
-  const filteredDayBookings = useMemo(() => {
-    const list = activeBookings.data ?? [];
-    if (studioFilter === 'ALL') return list;
-    return list.filter((b) => normalizeStudioId(b.studio_name) === studioFilter);
-  }, [activeBookings.data, studioFilter]);
+  const dayBookings = activeBookings.data ?? [];
 
   return (
     <section className="section" id="studio">
@@ -228,7 +222,7 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                       date: activeDay,
                       start: '08:30',
                       end: '09:00',
-                      studioName: studioFilter === 'ALL' ? 'Studio 1' : studioFilter,
+                      studioName: 'Studio 1',
                       existingBooking: null,
                     });
                   }}
@@ -318,32 +312,6 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
           </div>
         </div>
 
-        {/* Studio Filter Bar */}
-        <div className="studio-filter-bar" role="group" aria-label="Filter calendar by studio">
-          <span className="studio-filter-label">Studio filter:</span>
-          <div className="studio-filter-pills">
-            <button
-              type="button"
-              className={`studio-filter-pill ${studioFilter === 'ALL' ? 'is-active' : ''}`}
-              aria-pressed={studioFilter === 'ALL'}
-              onClick={() => setStudioFilter('ALL')}
-            >
-              All Studios
-            </button>
-            {STUDIOS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                className={`studio-filter-pill ${studioFilter === s.id ? 'is-active' : ''}`}
-                aria-pressed={studioFilter === s.id}
-                onClick={() => setStudioFilter(s.id)}
-              >
-                {s.fullLabel}
-              </button>
-            ))}
-          </div>
-        </div>
-
         {week.loading ? (
           <div className="cal-skeleton" aria-hidden="true">
             {Array.from({ length: 5 }).map((_, row) => (
@@ -370,7 +338,6 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                 onPickDate={setActiveDay}
                 isAdmin={isAdmin}
                 today={today}
-                studioFilter={studioFilter}
                 adminBookings={weekBookings.data ?? []}
               />
             </div>
@@ -383,7 +350,6 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                 onSelect={onSelect}
                 isAdmin={isAdmin}
                 today={today}
-                studioFilter={studioFilter}
                 adminBookings={weekBookings.data ?? []}
               />
             </div>
@@ -413,7 +379,6 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
               <div className="row align-center wrap" style={{ gap: '0.5rem' }}>
                 <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 650 }}>
                   Studio Bookings &middot; {formatBookingDate(activeDay)}
-                  {studioFilter !== 'ALL' ? ` (${getStudioLabel(studioFilter)})` : ''}
                 </h3>
                 {activeDay < today ? (
                   <span className="badge badge-grey">Historical</span>
@@ -459,7 +424,7 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
             </p>
           ) : activeBookings.error ? (
             <p className="section-empty">Could not load bookings for this date.</p>
-          ) : filteredDayBookings.length === 0 ? (
+          ) : dayBookings.length === 0 ? (
             <div
               className="studio-empty-day"
               style={{
@@ -470,7 +435,7 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
               }}
             >
               <p style={{ fontWeight: 650, fontSize: '0.98rem', color: 'var(--ink)' }}>
-                No bookings on this date{studioFilter !== 'ALL' ? ` for ${getStudioLabel(studioFilter)}` : ''}
+                No bookings on this date
               </p>
               <p
                 style={{
@@ -502,7 +467,7 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredDayBookings.map((b) => {
+                  {dayBookings.map((b) => {
                     const showName = getDisplayShowName(
                       b.program?.name,
                       b.notes,

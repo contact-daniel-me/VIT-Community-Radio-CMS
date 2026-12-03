@@ -116,7 +116,23 @@ export const bookingService = {
         return (res.data ?? []) as OccupancyEntry[];
       }
 
-      // Fallback for older databases prior to migration 20261202000001
+      // Fallback for older databases prior to migration 20261202000001.
+      // When signed in, read real per-studio rows directly from studio_bookings
+      // (bookings_select_station_members RLS allows active station members)
+      // so Studio 2/3 bookings are never collapsed into Studio 1.
+      if (viewerId) {
+        const directRes = await supabase
+          .from('studio_bookings')
+          .select('booking_date, start_time, end_time, studio_name')
+          .neq('status', 'CANCELLED')
+          .gte('booking_date', from)
+          .lte('booking_date', to);
+
+        if (!directRes.error) {
+          return (directRes.data ?? []) as OccupancyEntry[];
+        }
+      }
+
       const fallback = await unwrap(
         supabase
           .from('v_public_studio_calendar')

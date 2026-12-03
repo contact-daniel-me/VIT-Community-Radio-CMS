@@ -276,82 +276,85 @@ export function DashboardPage() {
 
   const firstName = extractFirstName(profile.full_name);
 
+  const showSchedule = can.schedule(profile.role);
+  const showPendingQc = can.reviewQC(profile.role);
+
+  const scheduleSpanClass = showPendingQc
+    ? 'dash-span-12 dash-md-6 dash-lg-3'
+    : 'dash-span-12 dash-md-5 dash-lg-4';
+  const bookingsSpanClass =
+    showSchedule && showPendingQc
+      ? 'dash-span-12 dash-md-6 dash-lg-5'
+      : showSchedule
+        ? 'dash-span-12 dash-md-7 dash-lg-8'
+        : showPendingQc
+          ? 'dash-span-12 dash-md-7 dash-lg-7'
+          : 'dash-span-12';
+  const pendingQcSpanClass = showSchedule
+    ? 'dash-span-12 dash-md-12 dash-lg-4'
+    : 'dash-span-12 dash-md-5 dash-lg-5';
+
   return (
-    <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
-      {/* HEADER: Renders synchronously with 0ms delay */}
-      <div className="row spread align-center wrap" style={{ gap: '1.5rem', marginBottom: '2rem' }}>
-        <div>
-          <h1 style={{ margin: '0 0 0.25rem', fontSize: '2rem', fontWeight: 800 }}>
-            Good day, {firstName}
-          </h1>
-          <p className="muted" style={{ margin: 0, fontSize: '1.05rem' }}>
+    <div className="dash-shell">
+      {/* 1. WELCOME HEADER */}
+      <header className="dash-header">
+        <div className="dash-header-welcome">
+          <h1 className="dash-title">Good day, {firstName}</h1>
+          <p className="muted dash-subtitle">
             Here's what's happening at VIT Community Radio today.
           </p>
         </div>
-        <div className="row align-center wrap" style={{ gap: '2rem' }}>
-          <div className="row align-center" style={{ gap: '0.75rem', color: 'var(--ink-muted)' }}>
+
+        <div className="dash-header-meta">
+          <div className="dash-date-block">
             <svg
-              width="46"
-              height="46"
+              width="28"
+              height="28"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.5"
+              strokeWidth="1.6"
               strokeLinecap="round"
               strokeLinejoin="round"
-              style={{ opacity: 0.8 }}
+              style={{ opacity: 0.78, flexShrink: 0 }}
             >
               <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
               <line x1="16" y1="2" x2="16" y2="6"></line>
               <line x1="8" y1="2" x2="8" y2="6"></line>
               <line x1="3" y1="10" x2="21" y2="10"></line>
             </svg>
-            <div style={{ textAlign: 'left' }}>
-              <div style={{ fontWeight: 600, fontSize: '1.05rem', color: 'var(--ink)' }}>{todayStr}</div>
-              <div className="small">{formatTime(new Date().toISOString())} (IST)</div>
+            <div>
+              <div style={{ fontWeight: 650, fontSize: '0.94rem', color: 'var(--ink)' }}>{todayStr}</div>
+              <div className="small muted">{formatTime(new Date().toISOString())} (IST)</div>
             </div>
           </div>
-          <div
-            style={{
-              fontStyle: 'italic',
-              color: 'var(--ink-muted)',
-              fontSize: '1.05rem',
-              borderLeft: '2px solid var(--line)',
-              paddingLeft: '1.5rem',
-              textAlign: 'left',
-            }}
-          >
-            "Radio connects hearts"
-            <br />
-            <span style={{ fontSize: '0.85rem' }}>– VIT Community Radio</span>
+
+          <div className="dash-quote-block">
+            <div>"Radio connects hearts"</div>
+            <div className="small muted">&ndash; VIT Community Radio</div>
           </div>
         </div>
-      </div>
+      </header>
 
       {station.error && <Banner>{station.error}</Banner>}
       {primaryDashboard.error && (
-        <div style={{ marginBottom: '1.5rem' }}>
-          <Banner>
-            Some dashboard metrics could not be loaded. Showing cached status.{' '}
-            <button
-              type="button"
-              onClick={() => void primaryDashboard.reload()}
-              style={{ textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer' }}
-            >
-              Retry
-            </button>
-          </Banner>
-        </div>
+        <Banner>
+          Some dashboard metrics could not be loaded. Showing cached status.{' '}
+          <button
+            type="button"
+            onClick={() => void primaryDashboard.reload()}
+            style={{ textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer' }}
+          >
+            Retry
+          </button>
+        </Banner>
       )}
 
       {/* UPLOAD NUDGE */}
       {awaitingUpload.length > 0 && (
-        <section
-          className="card upload-nudge metric-pink"
-          style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-        >
-          <div>
-            <h2 style={{ margin: 0, marginBottom: '0.25rem' }}>
+        <section className="card fade-in metric-pink dash-nudge">
+          <div className="dash-row-main">
+            <h2 style={{ margin: '0 0 0.15rem', fontSize: '1rem' }}>
               {awaitingUpload.length === 1
                 ? 'One session is waiting for its recording'
                 : `${awaitingUpload.length} sessions are waiting for their recordings`}
@@ -364,14 +367,14 @@ export function DashboardPage() {
               {awaitingUpload.length > 3 ? ' and more' : ''}
             </p>
           </div>
-          <Link to="/bookings" className="button primary">
+          <Link to="/bookings" className="button primary small" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
             Upload audio
           </Link>
         </section>
       )}
 
-      {/* 1. METRICS ROW: Progressive Skeletons -> Data */}
-      <section className="row wrap spread" style={{ gap: '1rem', marginBottom: '2rem' }}>
+      {/* 2. STATISTICS CARDS ROW */}
+      <section className="dash-metrics-grid" aria-label="Station overview statistics">
         {isPrimaryLoading ? (
           <>
             <MetricCardSkeleton />
@@ -431,121 +434,55 @@ export function DashboardPage() {
         )}
       </section>
 
-      {/* 2. MIDDLE GRID — Announcements & Pipeline */}
-      <div className="dash-cols" style={{ marginBottom: '2rem' }}>
-        <div className="dash-col">
+      {/* 3. STATION ANNOUNCEMENTS & PRODUCTION PIPELINE */}
+      <div className="dash-grid dash-grid--row">
+        <div className="dash-span-12 dash-lg-5">
           <AnnouncementsCard />
         </div>
-        <div className="dash-col dash-col--wide">
+        <div className="dash-span-12 dash-lg-7">
           {isPrimaryLoading ? (
-            <div className="card" style={{ padding: '1.5rem', minHeight: '140px' }}>
-              <div className="episode-skeleton-line" style={{ height: '20px', width: '35%', marginBottom: '1.5rem' }} />
+            <section className="card dash-card">
+              <div className="episode-skeleton-line" style={{ height: '18px', width: '35%', marginBottom: '1rem' }} />
               <SectionLoadingSkeleton rows={2} />
-            </div>
+            </section>
           ) : (
             <PipelineVisual metrics={metrics.pipeline} />
           )}
         </div>
       </div>
 
-      {/* 3. BOTTOM GRID (Schedule | Bookings | QC & Episodes) */}
-      <div className="grid grid-dashboard-bottom" style={{ gap: '1.5rem', marginBottom: '2rem' }}>
-        {/* COLUMN 1: Schedule & Quick Actions */}
-        <div className="stack" style={{ gap: '1.5rem' }}>
-          {can.schedule(profile.role) && (
-            <section className="card fade-in" style={{ flex: 1 }}>
-              <div className="row spread align-center" style={{ marginBottom: '1rem' }}>
-                <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Today's Schedule</h2>
-                <Link to="/schedule" className="muted small" style={{ fontWeight: 600, textDecoration: 'none' }}>
-                  View full schedule →
-                </Link>
-              </div>
-              {isPrimaryLoading ? (
-                <SectionLoadingSkeleton rows={3} />
-              ) : todaysSchedule.length === 0 ? (
-                <CompactEmptyState message="Nothing scheduled today." actionText="Book a studio slot" actionLink="/bookings" />
-              ) : (
-                <div className="stack" style={{ gap: '0.25rem' }}>
-                  {todaysSchedule.slice(0, 5).map((slot: PublicScheduleRow) => (
-                    <div
-                      key={slot.id}
-                      className="row spread align-center list-item small"
-                      style={{ padding: '0.75rem 0' }}
-                    >
-                      <div style={{ flex: 1 }}>
-                        <div className="muted small" style={{ marginBottom: '0.2rem' }}>
-                          {formatTime(slot.start_time)} – {formatTime(slot.end_time)}
-                        </div>
-                        <strong style={{ display: 'block', fontSize: '0.95rem' }}>
-                          {slot.program_name ?? 'Live Broadcast'}
-                        </strong>
-                        {slot.episode_title && (
-                          <div className="muted small" style={{ marginTop: '0.2rem' }}>
-                            {slot.episode_title}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* QUICK ACTIONS */}
-          <section className="card fade-in" style={{ background: 'var(--surface-raised)' }}>
-            <h2 style={{ margin: 0, marginBottom: '1rem', fontSize: '1.1rem' }}>Quick Actions</h2>
-            <div className="row wrap" style={{ gap: '0.75rem' }}>
-              <QuickAction to="/bookings" label="Book Studio" icon={<CalendarIcon />} colorClass="metric-red" />
-              <QuickAction to="/bookings" label="Upload Audio" icon={<CloudUploadIcon />} colorClass="metric-pink" />
-              <QuickAction to="/admin/episodes" label="Final Uploaded" icon={<FolderIcon />} colorClass="metric-pink" />
-              {can.reviewQC(profile.role) && (
-                <QuickAction to="/qc" label="Review QC" icon={<CheckCircleIcon />} colorClass="metric-green" />
-              )}
-              <QuickAction to="/admin/episodes" label="Manage Episodes" icon={<MusicIcon />} colorClass="metric-purple" />
-            </div>
-          </section>
-        </div>
-
-        {/* COLUMN 2: Upcoming Bookings */}
-        <div className="stack" style={{ gap: '1.5rem' }}>
-          <section className="card fade-in" style={{ flex: 1 }}>
-            <div className="row spread align-center" style={{ marginBottom: '0.85rem' }}>
-              <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Upcoming Bookings</h2>
-              <Link to="/bookings" className="muted small" style={{ fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap' }}>
-                View all →
+      {/* 4. TODAY'S SCHEDULE, UPCOMING BOOKINGS & PENDING QC */}
+      <div className="dash-grid">
+        {showSchedule && (
+          <section className={`card fade-in dash-card ${scheduleSpanClass}`}>
+            <div className="dash-card-head">
+              <h2 className="dash-card-title">Today's Schedule</h2>
+              <Link to="/schedule" className="dash-card-link">
+                View full schedule &rarr;
               </Link>
             </div>
             {isPrimaryLoading ? (
-              <SectionLoadingSkeleton rows={4} />
-            ) : upcomingBookings.length === 0 ? (
-              <CompactEmptyState message="No upcoming bookings." />
+              <SectionLoadingSkeleton rows={3} />
+            ) : todaysSchedule.length === 0 ? (
+              <CompactEmptyState message="Nothing scheduled today." actionText="Book a studio slot" actionLink="/bookings" />
             ) : (
-              <div className="dash-booking-list">
-                {upcomingBookings.map((b: BookingWithPeople) => {
-                  const showTitle = getShowTitle(b.program?.name, b.notes, b.episode?.title);
-                  const dateLabel = formatDate(b.booking_date);
-                  const startLabel = formatTime(b.booking_date + 'T' + b.start_time);
-                  const endLabel = formatTime(b.booking_date + 'T' + b.end_time);
-
+              <div className="dash-list">
+                {todaysSchedule.slice(0, 5).map((slot: PublicScheduleRow) => {
+                  const title = slot.program_name ?? 'Live Broadcast';
                   return (
-                    <div key={b.id} className="dash-booking-row">
-                      <div className="dash-booking-main">
-                        <div className="dash-booking-meta">
-                          {dateLabel} &middot; {startLabel} &ndash; {endLabel}
+                    <div key={slot.id} className="dash-row">
+                      <div className="dash-row-main">
+                        <div className="dash-row-meta">
+                          {formatTime(slot.start_time)} &ndash; {formatTime(slot.end_time)}
                         </div>
-                        <strong className="dash-booking-title" title={showTitle}>
-                          {showTitle}
+                        <strong className="dash-row-title" title={title}>
+                          {title}
                         </strong>
-                        {b.episode && (
-                          <div className="dash-booking-sub">{b.episode.status}</div>
+                        {slot.episode_title && (
+                          <div className="dash-row-sub" title={slot.episode_title}>
+                            {slot.episode_title}
+                          </div>
                         )}
-                      </div>
-                      <div className="dash-booking-actions">
-                        <UnifiedStatusBadge booking={b} episode={b.episode} />
-                        <Link to="/bookings" className="btn btn-outline small dash-manage-btn">
-                          Manage
-                        </Link>
                       </div>
                     </div>
                   );
@@ -553,179 +490,185 @@ export function DashboardPage() {
               </div>
             )}
           </section>
-        </div>
+        )}
 
-        {/* COLUMN 3: QC & Recent Episodes & Retention */}
-        <div className="stack" style={{ gap: '1.5rem' }}>
-          {can.reviewQC(profile.role) && (
-            <section className="card fade-in">
-              <div className="row spread align-center" style={{ marginBottom: '1rem' }}>
-                <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Pending QC</h2>
-                <Link to="/qc" className="muted small" style={{ fontWeight: 600, textDecoration: 'none' }}>
-                  Review all →
-                </Link>
-              </div>
+        <section className={`card fade-in dash-card ${bookingsSpanClass}`}>
+          <div className="dash-card-head">
+            <h2 className="dash-card-title">Upcoming Bookings</h2>
+            <Link to="/bookings" className="dash-card-link">
+              View all &rarr;
+            </Link>
+          </div>
+          {isPrimaryLoading ? (
+            <SectionLoadingSkeleton rows={4} />
+          ) : upcomingBookings.length === 0 ? (
+            <CompactEmptyState message="No upcoming bookings." />
+          ) : (
+            <div className="dash-booking-list">
+              {upcomingBookings.map((b: BookingWithPeople) => {
+                const showTitle = getShowTitle(b.program?.name, b.notes, b.episode?.title);
+                const dateLabel = formatDate(b.booking_date);
+                const startLabel = formatTime(b.booking_date + 'T' + b.start_time);
+                const endLabel = formatTime(b.booking_date + 'T' + b.end_time);
 
-              {isPrimaryLoading ? (
-                <SectionLoadingSkeleton rows={3} />
-              ) : pendingQc.length === 0 ? (
-                <CompactEmptyState message="QC Done is clear" />
-              ) : (
-                <div className="stack" style={{ gap: '0.5rem' }}>
-                  {pendingQc.slice(0, 3).map((ep: EpisodeWithRelations) => (
-                    <div
-                      key={ep.id}
-                      className="list-item small row spread align-center"
-                      style={{ padding: '0.5rem 0' }}
-                    >
-                      <div className="row align-center" style={{ gap: '0.75rem', flex: 1, minWidth: 0 }}>
-                        <div
-                          className="icon-box"
-                          style={{ width: '32px', height: '32px', background: 'var(--bg-sunk)', boxShadow: 'none' }}
-                        >
-                          <MusicIcon />
-                        </div>
-                        <div style={{ overflow: 'hidden' }}>
-                          <strong
-                            style={{
-                              display: 'block',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                            }}
-                          >
-                            {ep.title}
-                          </strong>
-                          <div className="muted" style={{ fontSize: '0.75rem' }}>
-                            {formatDate(ep.created_at)} &middot;{' '}
-                            {ep.duration_seconds
-                              ? new Date(ep.duration_seconds * 1000).toISOString().substr(11, 8)
-                              : '--:--:--'}
-                          </div>
-                        </div>
+                return (
+                  <div key={b.id} className="dash-booking-row">
+                    <div className="dash-booking-main">
+                      <div className="dash-booking-meta">
+                        {dateLabel} &middot; {startLabel} &ndash; {endLabel}
                       </div>
-                      <UnifiedStatusBadge episode={ep} />
+                      <strong className="dash-booking-title" title={showTitle}>
+                        {showTitle}
+                      </strong>
+                      {b.episode && (
+                        <div className="dash-booking-sub">{b.episode.status}</div>
+                      )}
                     </div>
-                  ))}
-                </div>
-              )}
-            </section>
+                    <div className="dash-booking-actions">
+                      <UnifiedStatusBadge booking={b} episode={b.episode} />
+                      <Link to="/bookings" className="btn btn-outline small dash-manage-btn">
+                        Manage
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
+        </section>
 
-          {/* RECENT EPISODES */}
-          <section className="card fade-in">
-            <div className="row spread align-center" style={{ marginBottom: '1rem' }}>
-              <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Recent Episodes</h2>
-              <Link to="/admin/episodes" className="muted small" style={{ fontWeight: 600, textDecoration: 'none' }}>
-                View all →
+        {showPendingQc && (
+          <section className={`card fade-in dash-card ${pendingQcSpanClass}`}>
+            <div className="dash-card-head">
+              <h2 className="dash-card-title">Pending QC</h2>
+              <Link to="/qc" className="dash-card-link">
+                Review all &rarr;
               </Link>
             </div>
             {isPrimaryLoading ? (
               <SectionLoadingSkeleton rows={3} />
-            ) : recentEpisodes.length === 0 ? (
-              <CompactEmptyState message="No recent episodes." />
+            ) : pendingQc.length === 0 ? (
+              <CompactEmptyState message="QC Done is clear" />
             ) : (
-              <div className="stack" style={{ gap: '0.5rem' }}>
-                {recentEpisodes.map((ep: EpisodeWithRelations) => (
-                  <div
-                    key={ep.id}
-                    className="list-item small row spread align-center"
-                    style={{ padding: '0.5rem 0' }}
-                  >
-                    <div style={{ flex: 1, minWidth: 0, paddingRight: '0.75rem' }}>
-                      <Link
-                        to={`/admin/episodes/${ep.id}`}
-                        style={{
-                          display: 'block',
-                          fontWeight: 600,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          textDecoration: 'none',
-                          color: 'var(--text)',
-                        }}
-                      >
-                        {ep.title}
-                      </Link>
-                      <span className="muted" style={{ fontSize: '0.75rem' }}>
-                        {formatDate(ep.created_at)} &middot;{' '}
-                        {ep.duration_seconds
-                          ? new Date(ep.duration_seconds * 1000).toISOString().substr(11, 8)
-                          : '--:--:--'}
-                      </span>
+              <div className="dash-list">
+                {pendingQc.slice(0, 4).map((ep: EpisodeWithRelations) => (
+                  <div key={ep.id} className="dash-row">
+                    <div className="dash-row-lead">
+                      <div className="dash-mini-icon">
+                        <MusicIcon />
+                      </div>
+                      <div className="dash-row-main">
+                        <Link to={`/admin/episodes/${ep.id}`} className="dash-row-title dash-row-link" title={ep.title}>
+                          {ep.title}
+                        </Link>
+                        <div className="dash-row-meta">
+                          {formatDate(ep.created_at)} &middot;{' '}
+                          {ep.duration_seconds
+                            ? new Date(ep.duration_seconds * 1000).toISOString().substr(11, 8)
+                            : '--:--:--'}
+                        </div>
+                      </div>
                     </div>
-                    <div className="row align-center" style={{ gap: '0.5rem', flexShrink: 0 }}>
+                    <div className="dash-row-actions">
                       <UnifiedStatusBadge episode={ep} />
-                      <Link
-                        to={`/admin/episodes/${ep.id}`}
-                        className="btn btn-outline small"
-                        style={{
-                          padding: '0.2rem 0.55rem',
-                          fontSize: '0.8rem',
-                          textDecoration: 'none',
-                          display: 'inline-block',
-                        }}
-                      >
-                        Manage
-                      </Link>
                     </div>
                   </div>
                 ))}
               </div>
             )}
           </section>
-
-          {/* RAW AUDIO RETENTION */}
-          {expiringAudio.length > 0 ? (
-            <section className="card fade-in" style={{ borderLeft: '4px solid var(--warn)' }}>
-              <h2
-                style={{
-                  margin: '0 0 0.5rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  fontSize: '1.1rem',
-                }}
-              >
-                Storage & Retention
-              </h2>
-              <div className="small" style={{ color: 'var(--warn)', fontWeight: 600, marginBottom: '0.25rem' }}>
-                ⚠ {expiringAudio.length} raw audio files expire within 7 days
-              </div>
-              <p className="muted small" style={{ margin: '0 0 1rem' }}>
-                Raw files are automatically deleted after 30 days.
-              </p>
-              <Link
-                to="/admin/episodes"
-                className="button small secondary"
-                style={{ display: 'block', textAlign: 'center' }}
-              >
-                View Episodes →
-              </Link>
-            </section>
-          ) : (
-            <section className="card fade-in">
-              <h2
-                style={{
-                  margin: '0 0 0.5rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  fontSize: '1.1rem',
-                }}
-              >
-                Storage & Retention
-              </h2>
-              <p className="muted small" style={{ margin: '0' }}>
-                All raw audio files are within their 30-day retention period.
-              </p>
-            </section>
-          )}
-        </div>
+        )}
       </div>
 
-      {/* 4. CONTENT PUBLISHING LIFECYCLE (DEFERRED & LAZY) */}
-      <section className="card fade-in" style={{ marginTop: '1.5rem' }}>
+      {/* 5. QUICK ACTIONS (COMPACT HORIZONTAL GROUP) */}
+      <section className="card fade-in dash-card" aria-label="Quick actions">
+        <div className="dash-card-head" style={{ marginBottom: '0.6rem' }}>
+          <h2 className="dash-card-title">Quick Actions</h2>
+        </div>
+        <div className="dash-quick-grid">
+          <QuickAction to="/bookings" label="Book Studio" icon={<CalendarIcon />} colorClass="metric-red" />
+          <QuickAction to="/bookings" label="Upload Audio" icon={<CloudUploadIcon />} colorClass="metric-pink" />
+          <QuickAction to="/admin/episodes" label="Final Uploaded" icon={<FolderIcon />} colorClass="metric-pink" />
+          {showPendingQc && (
+            <QuickAction to="/qc" label="Review QC" icon={<CheckCircleIcon />} colorClass="metric-green" />
+          )}
+          <QuickAction to="/admin/episodes" label="Manage Episodes" icon={<MusicIcon />} colorClass="metric-purple" />
+        </div>
+      </section>
+
+      {/* 6. RECENT EPISODES & STORAGE & RETENTION */}
+      <div className="dash-grid">
+        <section className="card fade-in dash-card dash-span-12 dash-md-7 dash-lg-8">
+          <div className="dash-card-head">
+            <h2 className="dash-card-title">Recent Episodes</h2>
+            <Link to="/admin/episodes" className="dash-card-link">
+              View all &rarr;
+            </Link>
+          </div>
+          {isPrimaryLoading ? (
+            <SectionLoadingSkeleton rows={4} />
+          ) : recentEpisodes.length === 0 ? (
+            <CompactEmptyState message="No recent episodes." />
+          ) : (
+            <div className="dash-list">
+              {recentEpisodes.map((ep: EpisodeWithRelations) => (
+                <div key={ep.id} className="dash-row">
+                  <div className="dash-row-main">
+                    <Link
+                      to={`/admin/episodes/${ep.id}`}
+                      className="dash-row-title dash-row-link"
+                      title={ep.title}
+                    >
+                      {ep.title}
+                    </Link>
+                    <div className="dash-row-meta">
+                      {formatDate(ep.created_at)} &middot;{' '}
+                      {ep.duration_seconds
+                        ? new Date(ep.duration_seconds * 1000).toISOString().substr(11, 8)
+                        : '--:--:--'}
+                    </div>
+                  </div>
+                  <div className="dash-row-actions">
+                    <UnifiedStatusBadge episode={ep} />
+                    <Link to={`/admin/episodes/${ep.id}`} className="btn btn-outline small dash-manage-btn">
+                      Manage
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {expiringAudio.length > 0 ? (
+          <section className="card fade-in dash-card dash-retention-warn dash-span-12 dash-md-5 dash-lg-4">
+            <div className="dash-card-head" style={{ marginBottom: '0.5rem' }}>
+              <h2 className="dash-card-title">Storage &amp; Retention</h2>
+            </div>
+            <div className="small" style={{ color: 'var(--warn)', fontWeight: 650, marginBottom: '0.3rem' }}>
+              ⚠ {expiringAudio.length} raw audio files expire within 7 days
+            </div>
+            <p className="muted small" style={{ margin: '0 0 0.85rem', lineHeight: 1.45 }}>
+              Raw files are automatically deleted after 30 days.
+            </p>
+            <Link to="/admin/episodes" className="btn btn-outline small" style={{ width: '100%', justifyContent: 'center' }}>
+              View Episodes &rarr;
+            </Link>
+          </section>
+        ) : (
+          <section className="card fade-in dash-card dash-span-12 dash-md-5 dash-lg-4">
+            <div className="dash-card-head" style={{ marginBottom: '0.5rem' }}>
+              <h2 className="dash-card-title">Storage &amp; Retention</h2>
+            </div>
+            <p className="muted small" style={{ margin: 0, lineHeight: 1.45 }}>
+              All raw audio files are within their 30-day retention period.
+            </p>
+          </section>
+        )}
+      </div>
+
+      {/* 7. CONTENT PUBLISHING LIFECYCLE (FULL WIDTH) */}
+      <section className="card fade-in dash-card">
         <div className="row spread wrap align-center" style={{ gap: '0.75rem', marginBottom: '1rem' }}>
           <div>
             <h2 style={{ margin: '0 0 0.2rem', fontSize: '1.15rem' }}>Content Publishing Lifecycle</h2>

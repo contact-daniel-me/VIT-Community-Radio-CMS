@@ -51,11 +51,11 @@ export function AnnouncementsCard() {
 
   return (
     <>
-      <section className="card stack fade-in" style={{ gap: '1rem', padding: '1.2rem', overflow: 'hidden', height: '100%', display: 'flex', flexDirection: 'column' }}>
-        <div className="row spread align-center">
-          <h3 style={{ margin: 0, fontSize: '1.1rem' }}>Station Announcements</h3>
+      <section className="card fade-in dash-card dash-announcements-card">
+        <div className="dash-card-head">
+          <h2 className="dash-card-title">Station Announcements</h2>
           {isAdmin && (
-            <Link to="/announcements" className="link small" style={{ fontWeight: 500 }}>
+            <Link to="/announcements" className="dash-card-link">
               View all &rarr;
             </Link>
           )}
@@ -63,36 +63,36 @@ export function AnnouncementsCard() {
         <Banner>{error}</Banner>
 
         {announcements.loading ? (
-          <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ padding: '0.5rem 0' }}>
             <Loading />
           </div>
         ) : latest.length === 0 ? (
-          <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div className="dash-empty">
             <Empty>No announcements yet.</Empty>
           </div>
         ) : (
-          <div className="stack" style={{ gap: '1rem', flex: 1, overflowY: 'auto' }}>
+          <div className="stack" style={{ gap: '0.65rem' }}>
             {latest.map(({ ann, lifecycle }) => (
               <div
                 key={ann.id}
                 style={{
                   border: '1px solid var(--border)',
                   borderRadius: 'var(--r-md)',
-                  padding: '1rem',
-                  background: 'var(--surface-hover)',
+                  padding: '0.75rem 0.9rem',
+                  background: 'var(--bg-sunk)',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '0.6rem'
+                  gap: '0.45rem',
                 }}
               >
-                <h4 style={{ margin: 0, fontSize: '1rem', display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
-                  <span>{ann.title}</span>
+                <h4 style={{ margin: 0, fontSize: '0.94rem', fontWeight: 650 }}>
+                  {ann.title}
                 </h4>
-                <p className="small" style={{ margin: 0, color: 'var(--ink)', opacity: 0.9, whiteSpace: 'pre-wrap', lineHeight: 1.4 }}>
+                <p className="small" style={{ margin: 0, color: 'var(--ink)', opacity: 0.88, whiteSpace: 'pre-wrap', lineHeight: 1.4 }}>
                   {ann.message}
                 </p>
-                <div className="row spread align-center" style={{ marginTop: '0.2rem' }}>
-                  <div className="row align-center" style={{ gap: '0.5rem' }}>
+                <div className="row spread align-center" style={{ marginTop: '0.15rem' }}>
+                  <div className="row align-center" style={{ gap: '0.45rem' }}>
                     <PublishStatusBadge status={lifecycle} />
                     <span className="small muted">
                       &middot; {formatDateTime(ann.published_at ?? ann.scheduled_at ?? ann.created_at)}
@@ -100,9 +100,9 @@ export function AnnouncementsCard() {
                   </div>
                   {isAdmin && (
                     <div className="row align-center" style={{ gap: '0.5rem' }}>
-                      <button className="link small" onClick={() => setEditing(ann)}>Edit</button>
-                      <ConfirmButton 
-                        className="link small danger" 
+                      <button type="button" className="link small" onClick={() => setEditing(ann)}>Edit</button>
+                      <ConfirmButton
+                        className="link small danger"
                         confirmLabel="Delete?"
                         onConfirm={() => void deleteAnnouncement(ann.id)}
                         disabled={busyId === ann.id}
@@ -118,10 +118,10 @@ export function AnnouncementsCard() {
         )}
 
         {isAdmin && (
-          <div style={{ marginTop: 'auto', paddingTop: '0.5rem' }}>
-            <button 
-              type="button" 
-              className="btn btn-ghost" 
+          <div style={{ marginTop: '0.75rem' }}>
+            <button
+              type="button"
+              className="btn btn-outline small"
               style={{ width: '100%', justifyContent: 'center' }}
               onClick={() => setShowCreate(true)}
             >

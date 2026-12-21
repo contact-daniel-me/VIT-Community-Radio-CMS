@@ -196,6 +196,8 @@ describe('CMS Sorting Feature - Episodes, QC, and Audio Library', () => {
       const values = EPISODE_SORT_OPTIONS.map((o) => o.value);
       expect(values).toContain('date_desc');
       expect(values).toContain('date_asc');
+      expect(values).toContain('scheduled_asc');
+      expect(values).toContain('scheduled_desc');
       expect(values).toContain('name_asc');
       expect(values).toContain('name_desc');
       expect(values).toContain('duration_desc');
@@ -228,6 +230,68 @@ describe('CMS Sorting Feature - Episodes, QC, and Audio Library', () => {
       const oldest = sortEpisodes(mockEpisodes, 'date_asc');
       expect(oldest[0].id).toBe('ep-2');
       expect(oldest[1].id).toBe('ep-1');
+    });
+
+    it('sorts episodes chronologically by Scheduled Ascending and Scheduled Descending across schedule fields, missing dates, and search', () => {
+      const scheduledMock = [
+        {
+          ...mockEpisodes[0],
+          id: 'sched-late',
+          title: 'Campus Late Release',
+          scheduled_at: '2027-01-15T14:00:00Z',
+          homepage_publish_at: null,
+          activeSchedule: null,
+        },
+        {
+          ...mockEpisodes[1],
+          id: 'sched-early',
+          title: 'Campus Early Slot',
+          scheduled_at: null,
+          homepage_publish_at: null,
+          activeSchedule: { start_time: '2027-01-03T09:00:00Z', end_time: '2027-01-03T09:30:00Z' },
+        },
+        {
+          ...mockEpisodes[0],
+          id: 'sched-mid',
+          title: 'Campus Mid Homepage',
+          scheduled_at: null,
+          homepage_publish_at: '2027-01-08T10:30:00Z',
+          activeSchedule: null,
+        },
+        {
+          ...mockEpisodes[1],
+          id: 'sched-missing',
+          title: 'Unscheduled Item',
+          scheduled_at: null,
+          homepage_publish_at: null,
+          activeSchedule: null,
+        },
+        {
+          ...mockEpisodes[0],
+          id: 'sched-invalid',
+          title: 'Invalid Date Item',
+          scheduled_at: 'not-a-valid-date',
+          homepage_publish_at: null,
+          activeSchedule: null,
+        },
+      ];
+
+      const asc = sortEpisodes(scheduledMock, 'scheduled_asc');
+      expect(asc.slice(0, 3).map((e) => e.id)).toEqual(['sched-early', 'sched-mid', 'sched-late']);
+      expect(asc.slice(3).map((e) => e.id)).toContain('sched-missing');
+      expect(asc.slice(3).map((e) => e.id)).toContain('sched-invalid');
+
+      const desc = sortEpisodes(scheduledMock, 'scheduled_desc');
+      expect(desc.slice(0, 3).map((e) => e.id)).toEqual(['sched-late', 'sched-mid', 'sched-early']);
+      expect(desc.slice(3).map((e) => e.id)).toContain('sched-missing');
+      expect(desc.slice(3).map((e) => e.id)).toContain('sched-invalid');
+
+      // Combined with search filter ("campus")
+      const searchedAsc = sortEpisodes(
+        scheduledMock.filter((e) => e.title.toLowerCase().includes('campus')),
+        'scheduled_asc',
+      );
+      expect(searchedAsc.map((e) => e.id)).toEqual(['sched-early', 'sched-mid', 'sched-late']);
     });
 
     it('sorts episodes by Duration', () => {
@@ -370,12 +434,15 @@ describe('CMS Sorting Feature - Episodes, QC, and Audio Library', () => {
       expect(episodesPageTsx).toContain('episodes-sort-select');
     });
 
-    it('integrates SortDropdown in QcPage for reviewers and non-reviewers', () => {
+    it('integrates SortDropdown in QcPage for reviewers and non-reviewers with Scheduled sorting & persistence', () => {
       expect(qcPageTsx).toContain('import { SortDropdown } from \'@/components/SortDropdown\';');
       expect(qcPageTsx).toContain('EPISODE_SORT_OPTIONS');
       expect(qcPageTsx).toContain('sortEpisodes');
       expect(qcPageTsx).toContain('qc-reviewer-sort');
       expect(qcPageTsx).toContain('qc-nonreviewer-sort');
+      expect(qcPageTsx).toContain('vitcr_qc_sort_by');
+      expect(EPISODE_SORT_OPTIONS).toContainEqual({ value: 'scheduled_asc', label: 'Scheduled Ascending' });
+      expect(EPISODE_SORT_OPTIONS).toContainEqual({ value: 'scheduled_desc', label: 'Scheduled Descending' });
     });
 
     it('integrates SortDropdown in AudioLibraryPage', () => {

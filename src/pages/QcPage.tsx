@@ -19,6 +19,20 @@ import { EPISODE_SORT_OPTIONS, sortEpisodes } from '@/utils/sorting';
 type QcTab = 'pending' | 'done';
 type LifecycleFilter = 'ALL' | BroadcastLifecycleStatus;
 
+const QC_SORT_STORAGE_KEY = 'vitcr_qc_sort_by';
+
+function getInitialQcSort(): string {
+  try {
+    const saved = window.localStorage.getItem(QC_SORT_STORAGE_KEY);
+    if (saved && EPISODE_SORT_OPTIONS.some((opt) => opt.value === saved)) {
+      return saved;
+    }
+  } catch {
+    // Ignore storage read failures in restricted environments
+  }
+  return 'date_desc';
+}
+
 export function QcPage() {
   const profile = useCurrentUser();
   const reviewer = can.reviewQC(profile.role);
@@ -32,8 +46,17 @@ export function QcPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<string>('date_desc');
+  const [sortBy, setSortBy] = useState<string>(getInitialQcSort);
   const { notifyApproval, notifySave } = useSuccessFeedback();
+
+  const handleSortChange = (nextSort: string) => {
+    setSortBy(nextSort);
+    try {
+      window.localStorage.setItem(QC_SORT_STORAGE_KEY, nextSort);
+    } catch {
+      // Ignore storage write failures in restricted environments
+    }
+  };
 
   // Reviewer queries: QC Pending and QC Done
   const pendingQueue = useAsync(() => (reviewer ? qcService.getPendingQC() : Promise.resolve([])), [reviewer]);
@@ -208,7 +231,7 @@ export function QcPage() {
               />
               <SortDropdown
                 value={sortBy}
-                onChange={setSortBy}
+                onChange={handleSortChange}
                 options={EPISODE_SORT_OPTIONS}
                 ariaLabel="Sort QC episodes"
                 id="qc-nonreviewer-sort"
@@ -335,7 +358,7 @@ export function QcPage() {
             />
             <SortDropdown
               value={sortBy}
-              onChange={setSortBy}
+              onChange={handleSortChange}
               options={EPISODE_SORT_OPTIONS}
               ariaLabel="Sort QC episodes"
               id="qc-reviewer-sort"

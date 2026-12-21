@@ -1721,8 +1721,8 @@ a.app-brand:hover strong {
 }
 
 [data-theme='dark'] .yoyo-toast-card {
-  background: var(--surface, #1e2028);
-  border-color: var(--line-invert, #2d3139);
+  background: var(--surface-raised, #1a1e26);
+  border-color: var(--line-strong, #333846);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
 }
 
@@ -1767,7 +1767,7 @@ a.app-brand:hover strong {
 }
 
 [data-theme='dark'] .yoyo-heading {
-  color: var(--ink-invert, #f6f5f3);
+  color: var(--ink-strong, #ffffff);
 }
 
 .yoyo-subtitle {
@@ -1779,7 +1779,7 @@ a.app-brand:hover strong {
 }
 
 [data-theme='dark'] .yoyo-subtitle {
-  color: var(--ink-invert-muted, #9aa1ab);
+  color: var(--ink-muted, #a3aab4);
 }
 
 .yoyo-close-btn {
@@ -1803,7 +1803,7 @@ a.app-brand:hover strong {
 
 [data-theme='dark'] .yoyo-close-btn:hover {
   background: rgba(255, 255, 255, 0.1);
-  color: var(--ink-invert, #f6f5f3);
+  color: var(--ink-strong, #ffffff);
 }
 
 .yoyo-message {
@@ -1815,7 +1815,7 @@ a.app-brand:hover strong {
 }
 
 [data-theme='dark'] .yoyo-message {
-  color: var(--ink-invert, #f6f5f3);
+  color: var(--ink, #f0efec);
 }
 
 .yoyo-detail {
@@ -1838,8 +1838,8 @@ a.app-brand:hover strong {
 }
 
 [data-theme='dark'] .yoyo-footer {
-  border-top-color: var(--line-invert, #2d3139);
-  color: var(--ink-invert-muted, #9aa1ab);
+  border-top-color: var(--line-strong, #333846);
+  color: var(--ink-muted, #a3aab4);
 }
 
 .yoyo-tag-badge {
@@ -1853,9 +1853,19 @@ a.app-brand:hover strong {
   color: var(--brand-navy, #2e3192);
 }
 
+[data-theme='dark'] .yoyo-tag-badge {
+  background: rgba(46, 49, 146, 0.25);
+  color: #a5b4fc;
+}
+
 .yoyo-toast-card.has-activity .yoyo-tag-badge {
   background: var(--ok-wash, #eaf6ee);
   color: var(--ok, #17703a);
+}
+
+[data-theme='dark'] .yoyo-toast-card.has-activity .yoyo-tag-badge {
+  background: rgba(23, 112, 58, 0.25);
+  color: #86efac;
 }
 
 .yoyo-time-text {

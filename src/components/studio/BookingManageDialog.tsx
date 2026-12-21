@@ -6,13 +6,17 @@ import { bookingService, type BookingWithPeople } from '@/services/bookingServic
 import { errorMessage } from '@/lib/errors';
 import type { BookingStatus, ProfileRow, ScriptApproval, ShowLanguage } from '@/types/database';
 import {
+  BOOKING_NOTES_MAX_LENGTH,
+  BOOKING_SCRIPT_MAX_LENGTH,
   STUDIOS,
+  extractBookingScript,
   formatBookingDate,
   formatSlotTime,
   getDisplayNotes,
   getDisplayShowName,
   getStudioLabel,
   normalizeStudioId,
+  validateBookingTextInputs,
   type StudioId,
 } from '@/utils/studio';
 
@@ -57,13 +61,18 @@ export function BookingManageDialog({
   const [error, setError] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
 
+  const existingScript = extractBookingScript(booking.notes, booking.submitted_script);
+  const showPrefixMatch = booking.notes?.match(/^(\[(?:Show|Other Show|Special Link|Studio Tour):\s*[^\]]+\])/i);
+  const preservedShowPrefix = showPrefixMatch ? showPrefixMatch[1].trim() : null;
+
   const [studioName, setStudioName] = useState<StudioId>(() => normalizeStudioId(booking.studio_name));
   const [language, setLanguage] = useState<ShowLanguage>(booking.language);
   const [scriptStatus, setScriptStatus] = useState<ScriptApproval>(booking.script_status);
   const [selfEdit, setSelfEdit] = useState<boolean>(booking.self_edit);
   const [editorId, setEditorId] = useState<string>(booking.editor_id ?? '');
   const [status, setStatus] = useState<BookingStatus>(booking.status);
-  const [notes, setNotes] = useState<string>(booking.notes ?? '');
+  const [notes, setNotes] = useState<string>(() => getDisplayNotes(booking.notes) ?? '');
+  const [submittedScript, setSubmittedScript] = useState<string>(() => existingScript?.content ?? '');
 
   const editors = useAsync(
     () => bookingService.getEditors().catch(() => [] as ProfileRow[]),
@@ -108,6 +117,28 @@ export function BookingManageDialog({
         }
       }
 
+      const cleanNotes = notes.trim();
+      const nextNotes = preservedShowPrefix
+        ? cleanNotes
+          ? `${preservedShowPrefix}\n${cleanNotes}`
+          : preservedShowPrefix
+        : (cleanNotes || null);
+
+      const nextScript =
+        existingScript?.type === 'file'
+          ? `[Submitted Script File: ${existingScript.content}]`
+          : (submittedScript.trim() || null);
+
+      const textErr = validateBookingTextInputs({
+        notes: nextNotes,
+        submittedScript: nextScript,
+      });
+      if (textErr) {
+        setError(textErr);
+        setBusy(false);
+        return;
+      }
+
       await bookingService.updateBooking(booking.id, {
         studio_name: studioName,
         language,
@@ -115,7 +146,8 @@ export function BookingManageDialog({
         self_edit: selfEdit,
         editor_id: selfEdit ? null : (editorId || null),
         status,
-        notes,
+        notes: nextNotes,
+        submitted_script: nextScript,
       });
 
       notifySave({
@@ -235,6 +267,25 @@ export function BookingManageDialog({
                       : booking.editor?.full_name || 'Not assigned yet'}
                   </dd>
                 </div>
+                {existingScript && (
+                  <div className="review-row" style={{ alignItems: 'flex-start' }}>
+                    <dt>Submitted script</dt>
+                    <dd style={{ width: '100%', minWidth: 0 }}>
+                      {existingScript.type === 'file' ? (
+                        <span>📎 {existingScript.content}</span>
+                      ) : (
+                        <div className="booking-script-wrap">
+                          <div className="booking-script-viewer" tabIndex={0}>
+                            {existingScript.content}
+                          </div>
+                          <p className="booking-script-meta">
+                            {existingScript.content.length.toLocaleString()} characters
+                          </p>
+                        </div>
+                      )}
+                    </dd>
+                  </div>
+                )}
                 {getDisplayNotes(booking.notes) && (
                   <div className="review-row">
                     <dt>Notes</dt>
@@ -394,15 +445,35 @@ export function BookingManageDialog({
               )}
 
               <div className="field">
-                <label htmlFor="edit-notes">Notes</label>
+                <label htmlFor="edit-notes">
+                  Notes <span className="hint">(up to {BOOKING_NOTES_MAX_LENGTH.toLocaleString()} chars)</span>
+                </label>
                 <textarea
                   id="edit-notes"
                   rows={3}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  maxLength={1000}
+                  maxLength={BOOKING_NOTES_MAX_LENGTH}
                 />
               </div>
+
+              {existingScript?.type !== 'file' && (
+                <div className="field">
+                  <label htmlFor="edit-script-text">
+                    Submitted Script <span className="hint">(up to {BOOKING_SCRIPT_MAX_LENGTH.toLocaleString()} chars)</span>
+                  </label>
+                  <textarea
+                    id="edit-script-text"
+                    rows={5}
+                    value={submittedScript}
+                    onChange={(e) => setSubmittedScript(e.target.value)}
+                    maxLength={BOOKING_SCRIPT_MAX_LENGTH}
+                  />
+                  <p className="booking-script-meta">
+                    {submittedScript.length.toLocaleString()} / {BOOKING_SCRIPT_MAX_LENGTH.toLocaleString()} characters
+                  </p>
+                </div>
+              )}
 
               <div className="dialog-actions">
                 <button type="submit" className="btn btn-solid" disabled={busy}>

@@ -11,11 +11,14 @@ import type {
 } from '@/types/database';
 import type { LineupBooking } from '@/utils/lineup';
 import {
+  BOOKING_NOTES_MAX_LENGTH,
+  BOOKING_SCRIPT_MAX_LENGTH,
   bookableSlots,
   deriveWeek,
   getStudioLabel,
   normalizeStudioId,
   timeRangesOverlap,
+  validateBookingTextInputs,
   weekdaysFrom,
   type CalendarDay,
   type GridSlot,
@@ -78,6 +81,8 @@ export interface BookingInput {
   self_edit: boolean;
   editor_id?: string | null;
   notes?: string | null;
+  /** Radio script text or attached script file reference stored independently from notes */
+  submitted_script?: string | null;
   /** Admin-only. The database refuses this from anyone else. */
   override_reason?: string | null;
   /** Admin-only: book on behalf of another user */
@@ -414,10 +419,26 @@ export const bookingService = {
       }
     }
 
-    let safeNotes = input.notes?.trim() || null;
-    if (safeNotes && safeNotes.length > 1000) {
-      safeNotes = safeNotes.slice(0, 997) + '...';
+    const textValidationError = validateBookingTextInputs({
+      notes: input.notes,
+      submittedScript: input.submitted_script,
+    });
+    if (textValidationError) {
+      throw new AppError('VALIDATION', textValidationError);
     }
+
+    const safeNotes = input.notes?.trim() || null;
+    const safeScript = input.submitted_script?.trim() || null;
+    const legacyScriptTag = safeScript
+      ? /^\[Submitted Script File:/i.test(safeScript)
+        ? safeScript
+        : `[Submitted Script:\n${safeScript}\n]`
+      : null;
+    const legacyCombinedNotes = legacyScriptTag
+      ? safeNotes
+        ? `${safeNotes}\n\n${legacyScriptTag}`
+        : legacyScriptTag
+      : safeNotes;
 
     const effectiveRjId = input.rj_id || rjId;
     const effectiveOrigin = isOverride ? 'ADMIN_OVERRIDE' : 'RJ';
@@ -429,7 +450,7 @@ export const bookingService = {
     let error: { code?: string; message?: string } | null = null;
 
     // Prefer atomic RPC create_studio_booking (prevents concurrent admin/RJ race conditions)
-    const rpcRes = await (supabase as any).rpc('create_studio_booking', {
+    let rpcRes = await (supabase as any).rpc('create_studio_booking', {
       p_rj_id: effectiveRjId,
       p_booking_date: input.booking_date,
       p_start_time: startTime,
@@ -445,7 +466,34 @@ export const bookingService = {
       p_override_reason: effectiveOverrideReason,
       p_studio_name: input.studio_name?.trim() || canonicalStudio,
       p_allow_conflict_override: Boolean(input.allow_conflict_override),
+      p_submitted_script: safeScript,
     });
+
+    // Compatibility retry if DB still has the 15-parameter RPC before migration 20261217000001
+    if (
+      rpcRes.error &&
+      (rpcRes.error.code === '42883' ||
+        rpcRes.error.code === 'PGRST202' ||
+        /p_submitted_script|could not find the function/i.test(rpcRes.error.message || ''))
+    ) {
+      rpcRes = await (supabase as any).rpc('create_studio_booking', {
+        p_rj_id: effectiveRjId,
+        p_booking_date: input.booking_date,
+        p_start_time: startTime,
+        p_end_time: endTime,
+        p_program_id: input.program_id,
+        p_language: input.language,
+        p_script_status: input.script_status,
+        p_script_approver: input.script_approver?.trim() || null,
+        p_self_edit: input.self_edit,
+        p_editor_id: input.self_edit ? null : (input.editor_id || null),
+        p_notes: legacyCombinedNotes,
+        p_origin: effectiveOrigin,
+        p_override_reason: effectiveOverrideReason,
+        p_studio_name: input.studio_name?.trim() || canonicalStudio,
+        p_allow_conflict_override: Boolean(input.allow_conflict_override),
+      });
+    }
 
     const isMissingRpc =
       rpcRes.error &&
@@ -469,6 +517,7 @@ export const bookingService = {
         self_edit: input.self_edit,
         editor_id: input.self_edit ? null : (input.editor_id || null),
         notes: safeNotes,
+        submitted_script: safeScript,
         origin: effectiveOrigin,
         override_reason: effectiveOverrideReason,
         studio_name: input.studio_name?.trim() || canonicalStudio,
@@ -482,6 +531,19 @@ export const bookingService = {
         .single();
       data = ins.data as StudioBookingRow | null;
       error = ins.error;
+
+      // Fallback if submitted_script column is missing on an older schema
+      if (error && (error.code === '42703' || /submitted_script/i.test(error.message ?? '')) && 'submitted_script' in payload) {
+        delete payload.submitted_script;
+        payload.notes = legacyCombinedNotes;
+        const retryScript = await supabase
+          .from('studio_bookings')
+          .insert(payload as any)
+          .select('*')
+          .single();
+        data = retryScript.data as StudioBookingRow | null;
+        error = retryScript.error;
+      }
 
       // If studio_name column is not present on an older database schema:
       // only retry without studio_name for Studio 1; never silently remap Studio 2/3 into Studio 1.
@@ -638,8 +700,17 @@ export const bookingService = {
     id: string,
     updates: Partial<BookingInput> & { status?: StudioBookingRow['status'] },
   ): Promise<StudioBookingRow> {
+    const textValidationError = validateBookingTextInputs({
+      notes: updates.notes,
+      submittedScript: updates.submitted_script,
+    });
+    if (textValidationError) {
+      throw new AppError('VALIDATION', textValidationError);
+    }
+
     const patch: Record<string, unknown> = {};
     if (updates.notes !== undefined) patch.notes = updates.notes?.trim() || null;
+    if (updates.submitted_script !== undefined) patch.submitted_script = updates.submitted_script?.trim() || null;
     if (updates.self_edit !== undefined) patch.self_edit = updates.self_edit;
     if (updates.editor_id !== undefined) patch.editor_id = updates.self_edit ? null : (updates.editor_id || null);
     if (updates.language !== undefined) patch.language = updates.language;
@@ -662,11 +733,31 @@ export const bookingService = {
   },
 
   async createRequest(input: BookingInput, userId: string): Promise<StudioBookingRequestRow> {
+    const textValidationError = validateBookingTextInputs({
+      notes: input.notes,
+      submittedScript: input.submitted_script,
+    });
+    if (textValidationError) {
+      throw new AppError('VALIDATION', textValidationError);
+    }
+
     const startTime = `${input.start_time.slice(0, 5)}:00`;
     const [h, m] = input.start_time.split(':').map(Number);
     const endMinutes = h * 60 + m + 30;
     const endTime = `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}:00`;
     const canonicalStudio = normalizeStudioId(input.studio_name);
+    const safeNotes = input.notes?.trim() || null;
+    const safeScript = input.submitted_script?.trim() || null;
+    const legacyScriptTag = safeScript
+      ? /^\[Submitted Script File:/i.test(safeScript)
+        ? safeScript
+        : `[Submitted Script:\n${safeScript}\n]`
+      : null;
+    const legacyCombinedNotes = legacyScriptTag
+      ? safeNotes
+        ? `${safeNotes}\n\n${legacyScriptTag}`
+        : legacyScriptTag
+      : safeNotes;
 
     const payload: Record<string, unknown> = {
       user_id: userId,
@@ -679,7 +770,8 @@ export const bookingService = {
       script_approver: input.script_approver?.trim() || null,
       self_edit: input.self_edit,
       editor_id: input.self_edit ? null : (input.editor_id || null),
-      notes: input.notes?.trim() || null,
+      notes: safeNotes,
+      submitted_script: safeScript,
       studio_name: canonicalStudio,
       status: 'PENDING',
     };
@@ -689,6 +781,18 @@ export const bookingService = {
       .insert(payload as any)
       .select()
       .single();
+
+    if (error && (error.code === '42703' || /submitted_script/i.test(error.message ?? '')) && 'submitted_script' in payload) {
+      delete payload.submitted_script;
+      payload.notes = legacyCombinedNotes;
+      const retryScript = await supabase
+        .from('studio_booking_requests')
+        .insert(payload as any)
+        .select()
+        .single();
+      data = retryScript.data;
+      error = retryScript.error;
+    }
 
     if (error && (error.code === '42703' || /studio_name/i.test(error.message ?? '')) && 'studio_name' in payload) {
       delete payload.studio_name;
@@ -808,6 +912,8 @@ export const bookingService = {
         self_edit: request.self_edit,
         editor_id: request.editor_id,
         notes: request.notes,
+        submitted_script: request.submitted_script ?? null,
+        studio_name: request.studio_name ?? 'Studio 1',
         override_reason: 'Approved same-day request',
       },
       request.user_id,
@@ -901,8 +1007,12 @@ function translateBookingError(error: unknown): AppError {
       'Studio bookings are unavailable on this date due to a holiday or scheduled closure.',
     ],
     [
-      /studio_bookings_notes_check|notes.*check/i,
-      'Notes or submitted script must not exceed 1,000 characters.',
+      /studio_bookings_script_check|studio_booking_requests_script_check/i,
+      `Submitted script must not exceed ${BOOKING_SCRIPT_MAX_LENGTH.toLocaleString()} characters.`,
+    ],
+    [
+      /studio_bookings_notes_check|studio_booking_requests_notes_check|notes.*check/i,
+      `Notes must not exceed ${BOOKING_NOTES_MAX_LENGTH.toLocaleString()} characters.`,
     ],
     [
       /row-level security/i,

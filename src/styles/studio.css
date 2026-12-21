@@ -946,6 +946,40 @@
 .review-row dd {
   margin: 0;
   font-size: 0.9rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.booking-script-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: 100%;
+  min-width: 0;
+}
+.booking-script-viewer {
+  background: var(--bg-sunk);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 0.75rem 0.9rem;
+  font-size: 0.86rem;
+  line-height: 1.6;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-height: 110px;
+  max-height: 360px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  width: 100%;
+  box-sizing: border-box;
+}
+.booking-script-meta {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--ink-faint);
+  text-align: right;
 }
 
 .confirmed {

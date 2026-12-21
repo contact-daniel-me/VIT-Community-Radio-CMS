@@ -474,8 +474,8 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
                       b.episode?.title,
                     );
                     const cleanNotes = getDisplayNotes(b.notes);
-                    const script = extractBookingScript(b.notes);
-                    const hasNotes = Boolean(b.notes && b.notes.trim());
+                    const script = extractBookingScript(b.notes, b.submitted_script);
+                    const hasNotes = Boolean(cleanNotes || script || b.notes?.trim());
                     const preview =
                       cleanNotes ||
                       (script
@@ -724,6 +724,7 @@ export function StudioAvailability({ showHeading = true }: { showHeading?: boole
             endTime: viewingNotesBooking.end_time,
             status: viewingNotesBooking.status,
             notes: viewingNotesBooking.notes,
+            submittedScript: viewingNotesBooking.submitted_script,
             editorName: viewingNotesBooking.self_edit
               ? 'Self-edit'
               : viewingNotesBooking.editor?.full_name,

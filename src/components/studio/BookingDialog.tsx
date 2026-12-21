@@ -13,6 +13,8 @@ import type { ProfileRow, ScriptApproval, ShowLanguage, StudioBookingRow } from 
 import { holidayService, parseHolidaySlots } from '@/services/holidayService';
 import { analyticsService } from '@/services/analyticsService';
 import {
+  BOOKING_NOTES_MAX_LENGTH,
+  BOOKING_SCRIPT_MAX_LENGTH,
   STUDIOS,
   formatBookingDate,
   formatSlotTime,
@@ -22,6 +24,7 @@ import {
   isPast,
   normalizeStudioId,
   timeRangesOverlap,
+  validateBookingTextInputs,
   withinNoticeWindow,
   type StudioId,
 } from '@/utils/studio';
@@ -313,6 +316,15 @@ export function BookingDialog({
       return;
     }
 
+    const textErr = validateBookingTextInputs({
+      notes: form.notes,
+      submittedScript: scriptMode === 'write' ? scriptText : null,
+    });
+    if (textErr) {
+      setError(textErr);
+      return;
+    }
+
     if (isAdmin && isRestrictedSlot && !overrideConfirmed) {
       setShowOverrideConfirm(true);
       return;
@@ -474,21 +486,15 @@ export function BookingDialog({
         }
       }
 
-      // Link submitted script (if provided) to the studio booking
-      let scriptTag = '';
+      // Link submitted script (if provided) independently from station notes
+      let submittedScriptValue: string | null = null;
       if (scriptMode === 'write' && scriptText.trim()) {
-        scriptTag = `[Submitted Script:\n${scriptText.trim()}\n]`;
+        submittedScriptValue = scriptText.trim();
       } else if (scriptMode === 'upload' && scriptFile) {
         const sizeStr = scriptFile.size / 1024 < 1024
           ? `${(scriptFile.size / 1024).toFixed(1)} KB`
           : `${(scriptFile.size / (1024 * 1024)).toFixed(1)} MB`;
-        scriptTag = `[Submitted Script File: ${scriptFile.name} (${sizeStr})]`;
-      }
-
-      if (scriptTag) {
-        effectiveNotes = effectiveNotes.trim()
-          ? `${effectiveNotes.trim()}\n\n${scriptTag}`
-          : scriptTag;
+        submittedScriptValue = `[Submitted Script File: ${scriptFile.name} (${sizeStr})]`;
       }
 
       if (insideNotice && !mayOverride && !isAdmin) {
@@ -499,6 +505,7 @@ export function BookingDialog({
             start_time: slotStart,
             program_id: finalProgramId,
             notes: effectiveNotes.trim() || null,
+            submitted_script: submittedScriptValue,
             studio_name: selectedStudio,
           },
           profile.id,
@@ -524,6 +531,7 @@ export function BookingDialog({
             start_time: slotStart,
             program_id: finalProgramId,
             notes: effectiveNotes.trim() || null,
+            submitted_script: submittedScriptValue,
             override_reason: effectiveOverrideReason,
             rj_id: effectiveRjId,
             studio_name: selectedStudio,
@@ -1007,14 +1015,16 @@ export function BookingDialog({
                             placeholder="Write or paste your show script here (dialogue, outline, cues, timing)..."
                             value={scriptText}
                             onChange={(e) => setScriptText(e.target.value)}
-                            rows={4}
+                            maxLength={BOOKING_SCRIPT_MAX_LENGTH}
+                            rows={6}
                             style={{ width: '100%', fontFamily: 'inherit', resize: 'vertical', fontSize: '0.88rem' }}
                           />
-                          {scriptText.trim() && (
-                            <p className="small muted" style={{ margin: 0, textAlign: 'right' }}>
-                              {scriptText.trim().split(/\s+/).filter(Boolean).length} words &middot; {scriptText.length} characters
-                            </p>
-                          )}
+                          <p className="small muted" style={{ margin: 0, textAlign: 'right' }}>
+                            {scriptText.trim()
+                              ? `${scriptText.trim().split(/\s+/).filter(Boolean).length} words · `
+                              : ''}
+                            {scriptText.length.toLocaleString()} / {BOOKING_SCRIPT_MAX_LENGTH.toLocaleString()} characters
+                          </p>
                         </div>
                       ) : (
                         <div>
@@ -1171,13 +1181,13 @@ export function BookingDialog({
 
                     <div className="field">
                       <label htmlFor="b-notes">
-                        Notes <span className="hint">(optional, station only)</span>
+                        Notes <span className="hint">(optional, station only, up to {BOOKING_NOTES_MAX_LENGTH.toLocaleString()} chars)</span>
                       </label>
                       <textarea
                         id="b-notes"
                         value={form.notes ?? ''}
                         onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                        maxLength={1000}
+                        maxLength={BOOKING_NOTES_MAX_LENGTH}
                       />
                     </div>
 

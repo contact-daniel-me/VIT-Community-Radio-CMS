@@ -12,6 +12,7 @@ export interface BookingNotesDialogProps {
     endTime: string;
     status?: string | null;
     notes?: string | null;
+    submittedScript?: string | null;
     editorName?: string | null;
   };
   onClose: () => void;
@@ -37,8 +38,8 @@ export function BookingNotesDialog({ booking, onClose }: BookingNotesDialogProps
   }, [onClose]);
 
   const cleanNotes = getDisplayNotes(booking.notes);
-  const script = extractBookingScript(booking.notes);
-  const rawNotes = booking.notes?.trim();
+  const script = extractBookingScript(booking.notes, booking.submittedScript);
+  const rawNotes = booking.notes?.trim() || booking.submittedScript?.trim();
 
   const handleCopy = (text: string, section: 'script' | 'all') => {
     void navigator.clipboard.writeText(text).then(() => {

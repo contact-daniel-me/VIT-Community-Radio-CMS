@@ -87,6 +87,7 @@ export type StudioBookingRequestRow = {
   self_edit: boolean;
   editor_id: string | null;
   notes: string | null;
+  submitted_script?: string | null;
   studio_name?: string | null;
   status: BookingRequestStatus;
   rejection_reason: string | null;
@@ -117,6 +118,7 @@ export type StudioBookingRow = {
   origin: BookingOrigin;
   override_reason: string | null;
   notes: string | null;
+  submitted_script?: string | null;
   episode_id: string | null;
   created_by: string | null;
   studio_name?: string | null;
@@ -1148,6 +1150,7 @@ export type Database = {
           p_override_reason?: string | null;
           p_studio_name?: string;
           p_allow_conflict_override?: boolean;
+          p_submitted_script?: string | null;
         };
         Returns: StudioBookingRow;
       };

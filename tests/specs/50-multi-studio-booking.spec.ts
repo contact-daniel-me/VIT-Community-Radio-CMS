@@ -457,8 +457,14 @@ describe('Multi-Studio Booking & Availability Management', () => {
       );
     });
 
-    it('Tests 1–6 (DB): Sunday 6 Dec 2026 7:30 PM multi-studio independence, duplicates, simultaneous race & 7:45–8:15 overlap', async () => {
-      const dec6 = '2026-12-06';
+    it('Tests 1–6 (DB): Sunday 7:30 PM multi-studio independence, duplicates, simultaneous race & 7:45–8:15 overlap', async () => {
+      const nextSunday = (() => {
+        const d = new Date();
+        d.setDate(d.getDate() + 7);
+        while (d.getDay() !== 0) d.setDate(d.getDate() + 1);
+        return isoDate(d);
+      })();
+      const dec6 = nextSunday;
 
       // Test 1: Book Studio 1 at 7:30 PM, then Book Studio 2 at 7:30 PM -> both succeed
       const s1 = await db.asUser<{ id: string; studio_name: string }>(

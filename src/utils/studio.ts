@@ -538,11 +538,17 @@ export function getDisplayShowName(
   return programName ?? 'Unknown Show';
 }
 
+export const BOOKING_NOTES_MAX_LENGTH = 1000;
+export const BOOKING_SCRIPT_MAX_LENGTH = 50000;
+
+const LEGACY_TEXT_SCRIPT_BLOCK_RE =
+  /\[Submitted Script:\s*([\s\S]*?)(?:\r?\n\](?=\r?\n|$)|\]\s*$)/gi;
+
 export function getDisplayNotes(notes?: string | null): string | null {
   if (!notes) return null;
   const cleaned = notes
     .replace(/^\[(?:Show|Other Show|Special Link|Studio Tour):\s*[^\]]+\]\r?\n?/i, '')
-    .replace(/\[Submitted Script:\s*[\s\S]*?(?:\]\r?\n?|\]|$)/gi, '')
+    .replace(LEGACY_TEXT_SCRIPT_BLOCK_RE, '')
     .replace(/\[Submitted Script File:\s*[^\]]+\]/gi, '')
     .trim();
   return cleaned || null;
@@ -550,16 +556,51 @@ export function getDisplayNotes(notes?: string | null): string | null {
 
 export function extractBookingScript(
   notes?: string | null,
+  submittedScript?: string | null,
 ): { type: 'text' | 'file'; content: string } | null {
+  if (submittedScript && submittedScript.trim()) {
+    const trimmed = submittedScript.trim();
+    const fileTag = trimmed.match(/^\[Submitted Script File:\s*([^\]]+)\]$/i);
+    if (fileTag) {
+      return { type: 'file', content: fileTag[1].trim() };
+    }
+    return { type: 'text', content: trimmed };
+  }
   if (!notes) return null;
   const fileMatch = notes.match(/\[Submitted Script File:\s*([^\]]+)\]/i);
   if (fileMatch) {
     return { type: 'file', content: fileMatch[1].trim() };
   }
-  const textMatch = notes.match(/\[Submitted Script:\s*([\s\S]*?)(?:\]\s*$|\])/i);
+  const textMatch = notes.match(/\[Submitted Script:\s*([\s\S]*?)(?:\r?\n\](?=\r?\n|$)|\]\s*$)/i);
   if (textMatch) {
     return { type: 'text', content: textMatch[1].trim() };
   }
+  return null;
+}
+
+/**
+ * Validates booking notes and submitted script independently so long radio
+ * scripts (10,000+ characters) are never blocked or truncated by notes limits.
+ */
+export function validateBookingTextInputs(input: {
+  notes?: string | null;
+  submittedScript?: string | null;
+}): string | null {
+  const cleanNotes = getDisplayNotes(input.notes);
+  if (cleanNotes && cleanNotes.length > BOOKING_NOTES_MAX_LENGTH) {
+    return `Notes must not exceed ${BOOKING_NOTES_MAX_LENGTH.toLocaleString()} characters (currently ${cleanNotes.length.toLocaleString()}).`;
+  }
+
+  const directScript = input.submittedScript?.trim() ?? '';
+  const legacyScript =
+    !directScript && input.notes
+      ? extractBookingScript(input.notes)?.content ?? ''
+      : '';
+  const scriptLength = (directScript || legacyScript).length;
+  if (scriptLength > BOOKING_SCRIPT_MAX_LENGTH) {
+    return `Submitted script must not exceed ${BOOKING_SCRIPT_MAX_LENGTH.toLocaleString()} characters (currently ${scriptLength.toLocaleString()}).`;
+  }
+
   return null;
 }
 
